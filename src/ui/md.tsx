@@ -41,14 +41,16 @@ export function splitFences(lines: string[]): Chunk[] {
   while (i < lines.length) {
     // CommonMark: the info string of a backtick fence has no backtick, and a closing
     // fence is at least as long as the opening one with only spaces after it.
-    const fence = /^(`{3,})\s*([\w+-]*)[^`]*$/.exec(lines[i].trim());
+    // One pattern per part: `\s*([\w+-]*)[^`]*` in a single regex backtracks quadratically on a long line.
+    const fence = /^(`{3,})([^`]*)$/.exec(lines[i].trim());
     if (fence) {
+      const lang = /^\s*([\w+-]*)/.exec(fence[2])![1];
       const buf: string[] = [];
       const close = new RegExp("^`{" + fence[1].length + ",}\\s*$");
       i++;
       while (i < lines.length && !close.test(lines[i].trim())) buf.push(lines[i++]);
       i++;
-      out.push({ code: true, lang: fence[2], text: buf.join("\n") });
+      out.push({ code: true, lang, text: buf.join("\n") });
       continue;
     }
     const last = out[out.length - 1];

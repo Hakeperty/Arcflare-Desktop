@@ -46,3 +46,9 @@ test("an unterminated final fence (still streaming) runs to the end", () => {
   assert.deepEqual(codes("intro\n```py\nprint(1)"), ["print(1)"]);
   assert.equal(shape("```"), "C");
 });
+
+test("a very long line after backticks does not freeze the renderer", () => {
+  const t = Date.now();
+  for (const tail of [" ".repeat(100000) + "`", "a".repeat(100000) + "`"]) assert.equal(shape("```" + tail), "P");
+  assert.ok(Date.now() - t < 500, `took ${Date.now() - t} ms`);
+});
