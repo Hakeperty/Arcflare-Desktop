@@ -423,6 +423,14 @@ function speak(opts) {
   }), m ? m.vram : 4);
 }
 
+function video(opts) {
+  const m = gen.byId(opts.model, "video");
+  if (!m || gen.kindOf(m) !== "video") throw new Error(`no video model "${opts.model}"`);
+  return studioJob("video", `Video · ${m.label}`, (o) => gen.video(cfg(), {
+    ...opts, out: opts.out || stamp("video", "mp4"), ...o,
+  }), m.vram);
+}
+
 function genSetup(id, opts = {}) {
   // Both become CLI arguments: only a known model and a plain word, never another flag.
   const m = id ? gen.byId(id) : null;
@@ -442,6 +450,7 @@ function genStatus() {
     cloning: !!r.cloning, instruct: !!r.instruct, text: !!r.text, texture: !!r.texture,
     installed: !!r.repoPresent && !!r.python, weights: !!r.weights, voices: r.voices || null,
     defaultVoice: r.defaultVoice || null,
+    image: !!r.image, imageOnly: !!r.imageOnly, license: r.license || null, licenseWarning: r.licenseWarning || null,
   }));
 }
 
@@ -743,7 +752,7 @@ function shutdown({ stopServer = true } = {}) {
 
 module.exports = {
   bus, systemInfo, listModels, loadModel, unloadModel, ensureChatModel, chat, stopChat, planEdit,
-  generate3d, speak, genSetup, genStatus, hubCatalogue, hubInstall,
+  generate3d, speak, video, genSetup, genStatus, hubCatalogue, hubInstall,
   arcList, arcUse, arcInstall, activeArc, arcs,
   storeList, storeSkillAdd, storeSkillRemove, storeMcpAdd, storeMcpRemove, skillsList, skillSet,
   linuxTerminal, LINUX_TERMINALS, winStartLine,

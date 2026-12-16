@@ -155,7 +155,7 @@ async function connect() {
 // --------------------------------------------------------------- views ----
 
 const VIEWS = ["home", "chat", "agent", "studio", "models", "harnesses", "jobs", "settings"];
-const STUDIO_TABS = ["image", "3d model", "speech", "flow"];
+const STUDIO_TABS = ["image", "3d model", "speech", "video", "flow"];
 const results = [];
 
 const clickNav = (label) => evaluate(`(() => {

@@ -76,7 +76,7 @@ export type ChatResult = { text: string; tokPerSec: number | null; promptTokens:
 
 export type GenModel = {
   id: string;
-  kind: "3d" | "tts";
+  kind: "3d" | "tts" | "video";
   label: string;
   params: string;
   vram: number;
@@ -89,11 +89,15 @@ export type GenModel = {
   weights: boolean;
   voices: string[] | null;
   defaultVoice: string | null;
+  image: boolean;
+  imageOnly: boolean;
+  license: string | null;
+  licenseWarning: string | null;
 };
 
 export type Job = {
   id: string;
-  kind: "3d" | "tts" | "image" | "setup" | "download" | "engine";
+  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine";
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
   stage: string;
@@ -190,6 +194,8 @@ export const api = {
   tts: (opts: { model: string; text: string; voice?: string; ref?: string; refText?: string; lang?: string; instruct?: string; speed?: number }) =>
     call<Job>("gen:tts", opts),
 
+  genVideo: (opts: { model: string; prompt: string; image?: string }) => call<Job>("gen:video", opts),
+
   imageModels: () => call<ImageModels>("image:models"),
   generateImage: (opts: {
     backend: "sdcpp" | "comfy"; model?: string; workflow?: string; prompt: string; negative?: string;
@@ -223,7 +229,7 @@ export const api = {
   writeBytes: (name: string, bytes: ArrayBuffer) => call<string>("files:writeBytes", name, bytes),
   reveal: (p: string) => call<boolean>("files:reveal", p),
   openStudioFolder: () => call<void>("files:openStudio"),
-  studioFiles: (kind: "image" | "mesh" | "audio") => call<StudioFile[]>("files:list", kind),
+  studioFiles: (kind: "image" | "mesh" | "audio" | "video") => call<StudioFile[]>("files:list", kind),
   openExternal: (url: string) => call<boolean>("open:external", url),
 };
 

@@ -257,6 +257,12 @@ handle("gen:tts", (opts = {}) => {
   return eng.speak({ ...opts, out: undefined });
 });
 
+handle("gen:video", (opts = {}) => {
+  requireAllowed(opts.image, "starting picture");
+  // Only these reach the engine: the size and frame count stay at each model's own defaults.
+  return eng.video({ model: String(opts.model || ""), prompt: String(opts.prompt || ""), image: opts.image, out: undefined });
+});
+
 handle("image:models", () => image.listImageModels(serve.loadConfig()));
 handle("image:generate", (opts = {}) => {
   const c = serve.loadConfig();
@@ -321,7 +327,7 @@ handle("files:writeBytes", (name, bytes) => {
 handle("files:reveal", (p) => { if (allowed(p)) shell.showItemInFolder(path.resolve(p)); return true; });
 handle("files:openStudio", () => shell.openPath(eng.studioDir()));
 handle("files:list", (kind) => {
-  const ext = { image: /\.(png|jpe?g|webp)$/i, mesh: /\.glb$/i, audio: /\.wav$/i }[kind] || /.*/;
+  const ext = { image: /\.(png|jpe?g|webp)$/i, mesh: /\.glb$/i, audio: /\.wav$/i, video: /\.mp4$/i }[kind] || /.*/;
   const dir = eng.studioDir();
   return fs.readdirSync(dir)
     .filter((f) => ext.test(f))

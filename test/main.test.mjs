@@ -430,3 +430,18 @@ test("a settings patch with a profile or GPU choice the app does not have is ref
   assert.throws(() => applyPatch({}, "text", profiles), /must be an object/);
   assert.throws(() => applyPatch({}, ["a"], profiles), /must be an object/);
 });
+
+// ------------------------------------------------------------------ video ----
+test("video refuses a model that is not a video model before starting a job", () => {
+  assert.throws(() => eng.video({ model: "--bogus", prompt: "x" }), /no video model/);
+  const notVideo = eng.genStatus().find((m) => m.kind !== "video").id;
+  assert.throws(() => eng.video({ model: notVideo, prompt: "x" }), /no video model/);
+});
+
+// gen video arrived in the engine with ArcFlare-Code fb49091; CI checks out the engine's default branch.
+const engineHasVideo = eng.genStatus().some((m) => m.kind === "video");
+test("genStatus lists the video models with their licence line", { skip: !engineHasVideo && "this engine has no gen video yet" }, () => {
+  const cog = eng.genStatus().find((m) => m.id === "cogvideox-5b");
+  assert.equal(cog.kind, "video");
+  assert.match(cog.licenseWarning, /registration/);
+});

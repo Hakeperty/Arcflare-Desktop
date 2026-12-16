@@ -12,7 +12,7 @@ const CHANNELS = new Set([
   "agent:open", "agent:recent", "agent:state", "agent:list", "agent:send", "agent:stop", "agent:answer", "agent:auto", "agent:clear", "agent:close",
   "sessions:list", "sessions:read",
   "update:status", "update:check", "update:install",
-  "gen:status", "gen:setup", "gen:3d", "gen:tts",
+  "gen:status", "gen:setup", "gen:3d", "gen:tts", "gen:video",
   "image:models", "image:generate", "comfy:status",
   "jobs:list", "jobs:cancel",
   "hub:catalogue", "hub:install",
