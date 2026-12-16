@@ -221,6 +221,19 @@ try {
   const want = [206, "bytes 10-19/100", "10,11,12,13,14,15,16,17,18,19"];
   const rangeOk = JSON.stringify(got) === JSON.stringify(want);
   results.push({ name: "file protocol answers a byte range", ok: rangeOk, errs: rangeOk ? [] : [`got ${JSON.stringify(got)}`] });
+  // Flow fits its graph to the canvas; a bigger window must give a bigger fit, not a tiny graph in a corner.
+  const zoom = () => evaluate(`(() => { const s = [...document.querySelectorAll("main span")].find((x) => / nodes · \\d+%$/.test(x.textContent)); return s ? Number(s.textContent.match(/(\\d+)%$/)[1]) : null; })()`);
+  await clickNav("studio");
+  await evaluate(`[...document.querySelectorAll("main .tab")].find((x) => x.textContent.trim().toLowerCase() === "flow").click(), true`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
+  await sleep(800);
+  const small = await zoom();
+  await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await sleep(800);
+  const big = await zoom();
+  await send("Emulation.clearDeviceMetricsOverride", {});
+  const fitOk = small !== null && big !== null && big > small;
+  results.push({ name: "flow refits when the window grows", ok: fitOk, errs: fitOk ? [] : [`zoom ${small}% at 900x650, ${big}% at 1600x1000`] });
 } catch (e) {
   failed = true;
   results.push({ name: "run", ok: false, errs: [String(e && e.message || e)] });
