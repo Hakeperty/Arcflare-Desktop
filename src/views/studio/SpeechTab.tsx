@@ -58,7 +58,7 @@ export function SpeechTab() {
       <div style={{ overflowY: "auto", padding: 18 }} className="col">
         <Field label="model">
           <select className="select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-            {models.map((x) => <option key={x.id} value={x.id}>{x.label} · {x.params} · ~{x.vram} GB{x.installed ? "" : " · not installed"}</option>)}
+            {models.map((x) => <option key={x.id} value={x.id}>{x.label}{x.installed ? "" : " (not installed)"} · {x.params} · ~{x.vram} GB</option>)}
           </select>
         </Field>
         {m && <div className="dim" style={{ fontSize: 13 }}>{m.note}</div>}

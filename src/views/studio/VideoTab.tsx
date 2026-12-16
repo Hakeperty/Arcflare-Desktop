@@ -53,7 +53,7 @@ export function VideoTab() {
         {models.length === 0 && !err && <div className="dim">No video models were reported by the engine. Update ArcFlare, then reopen this tab.</div>}
         <Field label="model">
           <select className="select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-            {models.map((x) => <option key={x.id} value={x.id}>{x.label} · {x.params} · ~{x.vram} GB{x.installed ? "" : " · not installed"}</option>)}
+            {models.map((x) => <option key={x.id} value={x.id}>{x.label}{x.installed ? "" : " (not installed)"} · {x.params} · ~{x.vram} GB</option>)}
           </select>
         </Field>
         {m && <div className="dim" style={{ fontSize: 13 }}>{m.note}</div>}
