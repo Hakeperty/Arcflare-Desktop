@@ -9,6 +9,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const { Readable } = require("stream");
+const { parseRange, TYPES } = require("./range");
 
 const eng = require("./engine");
 const image = require("./image");
@@ -350,7 +352,14 @@ app.whenReady().then(() => {
   protocol.handle("arcfile", (req) => {
     const p = fileFromUrl(req.url);
     if (!allowed(p) || !fs.existsSync(p)) return new Response("not allowed", { status: 403 });
-    return net.fetch(pathToFileURL(p).toString());
+    // net.fetch drops Range for file: URLs, and a <video> cannot seek without 206 replies.
+    const size = fs.statSync(p).size;
+    const r = parseRange(req.headers.get("range"), size);
+    if (!r) return net.fetch(pathToFileURL(p).toString());
+    if (r === "bad") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    return new Response(Readable.toWeb(fs.createReadStream(p, r)), { status: 206, headers: {
+      "Content-Type": TYPES[path.extname(p).toLowerCase()] || "application/octet-stream",
+      "Content-Length": String(r.end - r.start + 1), "Content-Range": `bytes ${r.start}-${r.end}/${size}`, "Accept-Ranges": "bytes" } });
   });
   // Electron grants every permission by default; the page only needs to copy text.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === "clipboard-sanitized-write"));
