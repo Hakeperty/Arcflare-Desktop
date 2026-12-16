@@ -482,3 +482,15 @@ test("genStatus lists the video models with their licence line", { skip: !engine
   assert.equal(cog.kind, "video");
   assert.match(cog.licenseWarning, /registration/);
 });
+
+test("two studio jobs started in the same second get different output files", () => {
+  const { stampPath } = require("../electron/files.js");
+  const now = new Date("2026-12-16T10:00:00.500Z");
+  const a = stampPath(tmp, "video", "mp4", now);
+  const b = stampPath(tmp, "video", "mp4", now);
+  assert.notEqual(a, b);
+  assert.match(a, /video-2026-12-16T10-00-00\.mp4$/);
+  assert.match(b, /video-2026-12-16T10-00-00-2\.mp4$/);
+  writeFileSync(join(tmp, "image-2026-12-16T10-00-00.png"), "x"); // already on disk from an earlier run
+  assert.match(stampPath(tmp, "image", "png", now), /-2\.png$/);
+});

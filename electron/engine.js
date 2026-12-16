@@ -19,6 +19,7 @@ const serve = require("arcflare/lib/serve");
 const models = require("arcflare/lib/models");
 const engine = require("arcflare/lib/engine");
 const gen = require("arcflare/lib/gen");
+const { stampPath } = require("./files");
 const hub = require("arcflare/lib/hub");
 const harness = require("arcflare/lib/harness");
 const { ResidentPool } = require("arcflare/lib/gen/resident");
@@ -409,8 +410,7 @@ function studioDir() {
 }
 
 function stamp(prefix, ext) {
-  const t = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return path.join(studioDir(), `${prefix}-${t}.${ext}`);
+  return stampPath(studioDir(), prefix, ext);
 }
 
 function generate3d(opts) {

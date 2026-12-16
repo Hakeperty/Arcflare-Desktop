@@ -25,4 +25,20 @@ function writeExport(dir, name, bytes) {
   return out;
 }
 
-module.exports = { safeName, writeExport };
+const handedOut = new Set();
+
+/**
+ * A new output path in dir named by the second. Two jobs started in the same
+ * second (a double click, a flow's parallel steps) would otherwise get the same
+ * path and the later one would overwrite the earlier one's file; a job's file
+ * does not exist yet when the next one asks, so paths handed out are remembered.
+ */
+function stampPath(dir, prefix, ext, now = new Date()) {
+  const t = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  let out = path.join(dir, `${prefix}-${t}.${ext}`);
+  for (let n = 2; handedOut.has(out) || fs.existsSync(out); n++) out = path.join(dir, `${prefix}-${t}-${n}.${ext}`);
+  handedOut.add(out);
+  return out;
+}
+
+module.exports = { safeName, writeExport, stampPath };
