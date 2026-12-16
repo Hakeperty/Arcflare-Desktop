@@ -167,7 +167,12 @@ async function comfyRun(base, workflowFile, vars, out, { onEvent = () => {}, sig
   onEvent({ event: "stage", stage: "queued in ComfyUI" });
   const t0 = Date.now();
   for (;;) {
-    if (signal && signal.aborted) throw new Error("cancelled");
+    if (signal && signal.aborted) {
+      // Stopping the poll alone leaves ComfyUI rendering: drop it from the queue and interrupt it.
+      await comfyRequest(base, "POST", "/queue", { delete: [id] }).catch(() => {});
+      await comfyRequest(base, "POST", "/interrupt", { prompt_id: id }).catch(() => {});
+      throw new Error("cancelled");
+    }
     await new Promise((r) => setTimeout(r, 1000));
     const hist = JSON.parse((await comfyRequest(base, "GET", `/history/${id}`)).buf.toString());
     const entry = hist[id];
