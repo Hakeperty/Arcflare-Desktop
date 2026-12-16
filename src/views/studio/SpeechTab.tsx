@@ -9,7 +9,7 @@ const LANGS = ["", "en", "zh", "ja", "ko", "de", "fr", "es", "it", "pt", "ru"];
 export function SpeechTab() {
   const [models, setModels] = useState<GenModel[]>([]);
   const [modelId, setModelId] = useState("");
-  const [text, setText] = useState("Hello! This voice was made on my own computer, with nothing sent to the cloud.");
+  const [text, setText] = useState("Hello. This voice was made on my own computer, with nothing sent to the cloud.");
   const [voice, setVoice] = useState("");
   const [lang, setLang] = useState("");
   const [instruct, setInstruct] = useState("");
