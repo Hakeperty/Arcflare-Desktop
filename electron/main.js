@@ -351,9 +351,11 @@ handle("open:external", (url) => {
 app.whenReady().then(() => {
   protocol.handle("arcfile", (req) => {
     const p = fileFromUrl(req.url);
-    if (!allowed(p) || !fs.existsSync(p)) return new Response("not allowed", { status: 403 });
+    // One stat, so a file removed between a check and the read cannot throw here.
+    const st = allowed(p) ? fs.statSync(p, { throwIfNoEntry: false }) : null;
+    if (!st) return new Response("not allowed", { status: 403 });
     // net.fetch drops Range for file: URLs, and a <video> cannot seek without 206 replies.
-    const size = fs.statSync(p).size;
+    const size = st.size;
     const r = parseRange(req.headers.get("range"), size);
     if (!r) return net.fetch(pathToFileURL(p).toString());
     if (r === "bad") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });

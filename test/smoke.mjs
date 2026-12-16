@@ -212,6 +212,15 @@ try {
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");
   results.push({ name: "ctrl+1 shortcut", ok: true, errs: [] });
+  // A <video> seeks with Range requests; the app's file protocol must answer them with 206.
+  const clip = join(arcHome, "gen", "out", "range.bin");
+  mkdirSync(dirname(clip), { recursive: true });
+  writeFileSync(clip, Buffer.from(Array.from({ length: 100 }, (_, i) => i)));
+  const got = await evaluate(`fetch("arcfile://local/?p=" + encodeURIComponent(${JSON.stringify(clip)}), { headers: { Range: "bytes=10-19" } })
+    .then(async (r) => [r.status, r.headers.get("content-range"), Array.from(new Uint8Array(await r.arrayBuffer())).join(",")])`);
+  const want = [206, "bytes 10-19/100", "10,11,12,13,14,15,16,17,18,19"];
+  const rangeOk = JSON.stringify(got) === JSON.stringify(want);
+  results.push({ name: "file protocol answers a byte range", ok: rangeOk, errs: rangeOk ? [] : [`got ${JSON.stringify(got)}`] });
 } catch (e) {
   failed = true;
   results.push({ name: "run", ok: false, errs: [String(e && e.message || e)] });
