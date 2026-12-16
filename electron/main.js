@@ -15,6 +15,7 @@ const image = require("./image");
 const remote = require("./remote")(eng);
 const agents = require("./agent")(eng);
 const savedSessions = require("./sessions");
+const { writeExport } = require("./files");
 const updater = require("./updater")({
   send: (ch, p) => send(ch, p),
   // On unless switched off in Settings; stored in the shared config.json.
@@ -327,10 +328,7 @@ handle("files:saveAs", async (src, opts = {}) => {
 });
 handle("files:writeBytes", (name, bytes) => {
   // For edited meshes: the renderer exports a .glb; it lands in the studio folder.
-  const safe = path.basename(String(name)).replace(/[^\w.\-]+/g, "_") || "export.bin";
-  const out = path.join(eng.studioDir(), safe);
-  fs.writeFileSync(out, Buffer.from(bytes));
-  return grant(out);
+  return grant(writeExport(eng.studioDir(), name, bytes));
 });
 handle("files:reveal", (p) => { if (allowed(p)) shell.showItemInFolder(path.resolve(p)); return true; });
 handle("files:openStudio", () => shell.openPath(eng.studioDir()));

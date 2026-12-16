@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -353,4 +353,23 @@ test("the first-run screen names the release file that exists for each machine",
   assert.equal(suggestBuild("nvidia", "linux", "arm64").backend, "cuda");
   assert.match(suggestBuild("amd", "win32", "arm64").file, /win-vulkan-arm64\.zip$/);
   assert.match(suggestBuild("amd", "linux", "x64").file, /ubuntu-vulkan-x64\.tar\.gz$/);
+});
+
+// ----------------------------------------------------------------- files ----
+
+test("an exported file is binary, named plainly and written inside the folder", () => {
+  const { safeName, writeExport } = require("../electron/files.js");
+  assert.equal(safeName(".."), "export.bin");
+  assert.equal(safeName("."), "export.bin");
+  assert.equal(safeName("../../x y.glb"), "x_y.glb");
+  const dir = join(tmp, "exports");
+  mkdirSync(dir);
+  const out = writeExport(dir, "m.glb", new Uint8Array([1, 2, 3]).buffer);
+  assert.equal(out, join(dir, "m.glb"));
+  assert.deepEqual([...readFileSync(out)], [1, 2, 3]);
+  // A view is written at its own offset, not the whole backing buffer.
+  assert.deepEqual([...readFileSync(writeExport(dir, "v.glb", new Uint8Array([9, 8, 7, 6]).subarray(1, 3)))], [8, 7]);
+  assert.throws(() => writeExport(dir, "t.glb", "text"), /binary/);
+  assert.throws(() => writeExport(dir, "o.glb", { length: 3 }), /binary/);
+  assert.throws(() => writeExport(dir, "n.glb", undefined), /binary/);
 });
