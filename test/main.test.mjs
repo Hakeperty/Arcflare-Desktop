@@ -344,3 +344,13 @@ test("the first-run screen's GPU lookup does not hold up the main process", asyn
   assert.equal(typeof st.gpu.vendor, "string");
   assert.equal(st.build.folder, require("../electron/setup.js").suggestBuild(st.gpu.vendor).folder);
 });
+
+test("the first-run screen names the release file that exists for each machine", () => {
+  const { suggestBuild } = require("../electron/setup.js");
+  assert.match(suggestBuild("apple", "darwin", "arm64").file, /macos-arm64\.tar\.gz$/);
+  assert.match(suggestBuild("apple", "darwin", "x64").why, /Intel Mac/);
+  assert.match(suggestBuild("nvidia", "linux", "x64").file, /ubuntu-cuda-12\.8 or 13\.5-x64\.tar\.gz.*cudart/);
+  assert.equal(suggestBuild("nvidia", "linux", "arm64").backend, "cuda");
+  assert.match(suggestBuild("amd", "win32", "arm64").file, /win-vulkan-arm64\.zip$/);
+  assert.match(suggestBuild("amd", "linux", "x64").file, /ubuntu-vulkan-x64\.tar\.gz$/);
+});

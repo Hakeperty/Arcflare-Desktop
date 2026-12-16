@@ -78,25 +78,31 @@ function linuxCardsFromSys(root = "/sys/class/drm") {
  * Which llama.cpp release file fits this machine, in words a person can match
  * against the release page, and the folder ArcFlare looks in by default.
  */
-function suggestBuild(vendor) {
-  const p = process.platform;
+function suggestBuild(vendor, p = process.platform, cpu = process.arch) {
   const home = os.homedir();
   if (p === "darwin") {
-    return { backend: "metal", file: `llama-…-bin-macos-${process.arch === "arm64" ? "arm64" : "x64"}.zip`, why: "Macs use Metal, built into the macOS build.", folder: path.join(home, "llamacpp") };
+    return {
+      backend: "metal",
+      file: "llama-…-bin-macos-arm64.tar.gz",
+      why: cpu === "arm64" ? "Macs use Metal, built into the macOS build."
+        : "llama.cpp publishes a macOS build for Apple silicon only. On an Intel Mac, install llama.cpp another way (see its install guide) and point ArcFlare at llama-server.",
+      folder: path.join(home, "llamacpp"),
+    };
   }
-  const os_ = p === "win32" ? "win" : "ubuntu";
+  const arch = cpu === "arm64" ? "arm64" : "x64";
   if (vendor === "nvidia" && p === "win32") {
-    return { backend: "cuda", file: "llama-…-bin-win-cuda-12.4-x64.zip (and the cudart-…-12.4 zip next to it)", why: "CUDA is fastest on NVIDIA cards.", folder: path.join(home, "llamacpp", "cuda") };
+    return { backend: "cuda", file: `llama-…-bin-win-cuda-${arch === "arm64" ? "13.5" : "12.4 or 13.5"}-${arch}.zip (and the matching cudart-… zip next to it)`,
+      why: "CUDA is fastest on NVIDIA cards. Take 13.5 only if your driver supports it, otherwise 12.4.", folder: path.join(home, "llamacpp", "cuda") };
   }
-  // Linux releases are .tar.gz, named "ubuntu" but built to run on other distributions too. There is no
-  // ready-made CUDA build for Linux, and the Vulkan one runs on NVIDIA's own driver, so that is the one
-  // to get; building with CUDA from source is faster still, for anyone who wants to.
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  // Linux releases are .tar.gz, named "ubuntu" but built to run on other distributions too.
+  if (vendor === "nvidia") {
+    return { backend: "cuda", file: `llama-…-bin-ubuntu-cuda-${arch === "arm64" ? "13.5" : "12.8 or 13.5"}-${arch}.tar.gz (and the matching cudart-… tar.gz, unpacked into the same folder as llama-server)`,
+      why: "CUDA is fastest on NVIDIA cards. Take 13.5 only if your driver supports it, otherwise 12.8.", folder: path.join(home, "llamacpp", "cuda") };
+  }
   return {
     backend: "vulkan",
-    file: p === "win32" ? "llama-…-bin-win-vulkan-x64.zip" : `llama-…-bin-${os_}-vulkan-${arch}.tar.gz`,
-    why: vendor === "nvidia" ? "Vulkan runs on NVIDIA's driver with nothing else to install. (Building llama.cpp with CUDA yourself is faster still.)"
-      : vendor === "amd" ? "Vulkan works on every recent AMD card without extra drivers." : vendor === "intel" ? "Vulkan runs on Intel graphics." : "Vulkan works on most graphics cards.",
+    file: p === "win32" ? `llama-…-bin-win-vulkan-${arch}.zip` : `llama-…-bin-ubuntu-vulkan-${arch}.tar.gz`,
+    why: vendor === "amd" ? "Vulkan works on every recent AMD card without extra drivers." : vendor === "intel" ? "Vulkan runs on Intel graphics." : "Vulkan works on most graphics cards.",
     folder: path.join(home, "llamacpp", "vulkan"),
   };
 }
