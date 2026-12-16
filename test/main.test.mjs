@@ -373,3 +373,38 @@ test("an exported file is binary, named plainly and written inside the folder", 
   assert.throws(() => writeExport(dir, "o.glb", { length: 3 }), /binary/);
   assert.throws(() => writeExport(dir, "n.glb", undefined), /binary/);
 });
+
+// ---------------------------------------------------------------- remote ----
+
+test("turning phone control off drops the phone messages still waiting for the model", async () => {
+  const { EventEmitter } = await import("node:events");
+  const rc = require("arcflare/lib/rc");
+  const RealSession = rc.RemoteSession;
+  const inbox = [];
+  let wake = null;
+  rc.RemoteSession = class {
+    constructor() { this.active = false; this.connected = false; this.clients = 0; }
+    async open() { this.active = true; this.connected = true; }
+    async close() { this.active = false; if (wake) wake({ text: "" }); }
+    emit() {}
+    nextMessage() { return inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => { wake = r; }); }
+    consumed() {}
+  };
+  after(() => { rc.RemoteSession = RealSession; });
+  const asked = [];
+  let release = null;
+  const fake = {
+    bus: new EventEmitter(),
+    state: { loaded: null },
+    chat: (_id, { messages }) => { asked.push(messages[messages.length - 1].content); return new Promise((r) => { release = r; }); },
+    stopChat: () => release && release({ text: "stopped" }),
+  };
+  const remote = require("../electron/remote.js")(fake);
+  await remote.start();
+  inbox.push({ text: "one" }, { text: "two" }, { text: "three" });
+  wake({ text: "zero" });
+  await until(() => asked.length === 1, "the first phone message to reach the model");
+  await remote.stop();
+  await sleep(50);
+  assert.deepEqual(asked, ["zero"], "messages queued before Stop must not run");
+});

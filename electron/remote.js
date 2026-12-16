@@ -62,7 +62,10 @@ module.exports = function createRemote(eng) {
 
   /** One turn, from the phone or from the Phone conversation on the desktop. */
   function turn(text, from) {
+    const gen = generation;
     queue = queue.then(async () => {
+      // Remote control was switched off while this phone message waited: it is not run.
+      if (from === "phone" && gen !== generation) return;
       const live = session && session.active ? session : null;
       const requestId = "rc-" + Math.random().toString(36).slice(2, 10);
       history.push({ role: "user", content: text, from });
