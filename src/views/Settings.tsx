@@ -14,7 +14,8 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
   useEffect(() => { api.settings().then(setS).catch((e) => setErr(e.message)); }, []);
   if (!s) return <div className="page muted">{err || "…"}</div>;
 
-  const set = <K extends keyof S>(k: K, v: S[K]) => { setS({ ...s, [k]: v }); setSaved(false); };
+  // Functional update: browse resolves after later edits, so it must not use the state it was clicked with.
+  const set = <K extends keyof S>(k: K, v: S[K]) => { setS((cur) => cur && { ...cur, [k]: v }); setSaved(false); };
   const pick = async (k: keyof S, directory = false) => {
     const p = await api.pickFile({ directory });
     if (p) set(k, p as never);
