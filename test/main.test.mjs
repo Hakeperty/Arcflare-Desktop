@@ -133,6 +133,13 @@ test("stop pressed while the model is still being checked or reloaded stops the 
   await assert.rejects(p, /stopped/);
 });
 
+test("a chat that fails before its request is sent leaves nothing registered", async () => {
+  await fakeLlama();
+  // The model check passes; the request body then fails to build (a BigInt cannot be sent as JSON).
+  await assert.rejects(eng.chat("t3", { messages: [{ role: "user", content: 1n }] }));
+  assert.equal(eng.chats.has("t3"), false);
+});
+
 test("three model loads in a row run one at a time", async () => {
   const models = require("arcflare/lib/models");
   const serve = require("arcflare/lib/serve");

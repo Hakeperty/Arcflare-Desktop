@@ -164,12 +164,16 @@ const chats = new Map(); // requestId -> http.ClientRequest, or null while the m
  * Stream a chat completion. Deltas go out as "chat:delta" events; resolves
  * with the final text and timings. `stop(requestId)` aborts it.
  */
-async function chat(requestId, { messages, temperature, maxTokens }) {
+async function chat(requestId, opts) {
   // Registered before the model is ready, so a stop pressed while it reloads
   // is remembered (stopChat removes the entry) instead of silently dropped.
   chats.set(requestId, null);
-  let m;
-  try { m = await ensureChatModel(); } catch (e) { chats.delete(requestId); throw e; }
+  // Any failure before the request exists (model check, Arc, bad port) must not leave the entry behind.
+  try { return await streamChat(requestId, opts); } catch (e) { chats.delete(requestId); throw e; }
+}
+
+async function streamChat(requestId, { messages, temperature, maxTokens }) {
+  const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
   // With an Arc chosen, its instructions go first and the chat's own system
   // prompt is added after them. They are put on here, in the main process, so
@@ -751,7 +755,7 @@ function shutdown({ stopServer = true } = {}) {
 }
 
 module.exports = {
-  bus, systemInfo, listModels, loadModel, unloadModel, ensureChatModel, chat, stopChat, planEdit,
+  bus, systemInfo, listModels, loadModel, unloadModel, ensureChatModel, chat, chats, stopChat, planEdit,
   generate3d, speak, video, genSetup, genStatus, hubCatalogue, hubInstall,
   arcList, arcUse, arcInstall, activeArc, arcs,
   storeList, storeSkillAdd, storeSkillRemove, storeMcpAdd, storeMcpRemove, skillsList, skillSet,
