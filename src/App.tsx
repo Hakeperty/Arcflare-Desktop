@@ -187,8 +187,10 @@ export function progressText(p: ModelProgress): string {
     case "server-starting": return `starting llama-server… ${Math.round((p.ms || 0) / 1000)}s`;
     case "server-ready": return "server ready";
     case "loading": return `loading at ${Math.round((p.ctx || 0) / 1024)}K context…`;
-    case "retry": return p.reason === "batch" ? "did not fit — smaller batch, same context" : `did not fit — retrying at ${Math.round((p.ctx || 0) / 1024)}K`;
-    case "loaded": return "loaded";
+    case "retry":
+      if (p.reason === "offload") return "too big for the GPU — putting part of the model on the CPU";
+      return p.reason === "batch" ? "did not fit — smaller batch, same context" : `did not fit — retrying at ${Math.round((p.ctx || 0) / 1024)}K`;
+    case "loaded": return p.offloaded ? "loaded — part of the model runs on the CPU, so replies are slower" : "loaded";
     case "failed": return `failed: ${p.error}`;
   }
 }

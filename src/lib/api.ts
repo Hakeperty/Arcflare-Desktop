@@ -58,15 +58,16 @@ export type LocalModel = {
   fits: boolean | null;
 };
 
-export type LoadedModel = { id: string; servedId: string; port: number; ctx: number; name: string };
+export type LoadedModel = { id: string; servedId: string; port: number; ctx: number; name: string; offloaded?: boolean };
 
 export type ModelProgress = {
   id: string;
   stage: "planning" | "reloading" | "server-starting" | "server-ready" | "loading" | "retry" | "loaded" | "failed";
   ms?: number;
   ctx?: number;
-  reason?: "batch" | "context";
+  reason?: "batch" | "context" | "offload";
   reducedFrom?: number | null;
+  offloaded?: boolean;
   error?: string;
 };
 

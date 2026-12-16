@@ -193,6 +193,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
             ? <span className="chip ok"><span className="led on" /> loaded · {fmtCtx(loaded.ctx)} <Term k="context">ctx</Term></span>
             : <button className="btn primary sm" onClick={loadPicked} disabled={!pick || !!loadingNow}>{loadingNow ? "loading…" : "load"}</button>}
           {picked && picked.bestCtx && !(loaded && loaded.id === pick) && <span className="dim mono" style={{ fontSize: 11 }}>up to {fmtCtx(picked.bestCtx)} ctx fits</span>}
+          {loaded && loaded.id === pick && loaded.offloaded && <span className="dim mono" style={{ fontSize: 11 }}>part of the model runs on the CPU, so replies are slower</span>}
           <span className="grow" />
           {arcName && <button className="chip ok" style={{ cursor: "pointer", background: "none" }} onClick={() => go("models")}
             title="This chat runs under an Arc's instructions. Anything in the system prompt box is added after them. Change it in Models → Arcs.">{arcName}</button>}

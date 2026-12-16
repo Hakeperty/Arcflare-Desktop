@@ -43,7 +43,7 @@ const runner = pool.runner();
 // ------------------------------------------------------------------ state ----
 
 const state = {
-  loaded: null,          // { id, servedId, port, ctx, name }
+  loaded: null,          // { id, servedId, port, ctx, offloaded, name }
   lastModelId: null,     // what to reload after the studio borrowed the GPU
   loading: null,         // Promise while a load is in flight
   freedForStudio: false,
@@ -124,7 +124,7 @@ async function loadModel(id, opts = {}) {
       e.log = r.log;
       throw e;
     }
-    state.loaded = { id: m.id, servedId: r.servedId, port: r.port, ctx: r.ctx, name: (m.meta && m.meta.name) || m.id };
+    state.loaded = { id: m.id, servedId: r.servedId, port: r.port, ctx: r.ctx, offloaded: !!r.offloaded, name: (m.meta && m.meta.name) || m.id };
     state.lastModelId = m.id;
     state.freedForStudio = false;
     const c = cfg();
