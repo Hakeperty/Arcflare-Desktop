@@ -382,6 +382,16 @@ test("an exported file is binary, named plainly and written inside the folder", 
   assert.throws(() => writeExport(dir, "n.glb", undefined), /binary/);
 });
 
+test("only a .glb mesh can be written from the page, so no program can be planted", () => {
+  const { writeExport } = require("../electron/files.js");
+  const dir = join(tmp, "exports2");
+  mkdirSync(dir);
+  for (const name of ["llama-server.exe", "run.bat", "x.glb.exe", "..", "noext"]) {
+    assert.throws(() => writeExport(dir, name, new Uint8Array([1]).buffer), /only \.glb/, name);
+  }
+  assert.equal(writeExport(dir, "Edited.GLB", new Uint8Array([1]).buffer), join(dir, "Edited.GLB"));
+});
+
 // ---------------------------------------------------------------- remote ----
 
 test("turning phone control off drops the phone messages still waiting for the model", async () => {

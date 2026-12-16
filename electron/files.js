@@ -17,6 +17,8 @@ function writeExport(dir, name, bytes) {
   if (bytes instanceof ArrayBuffer) buf = Buffer.from(bytes);
   else if (ArrayBuffer.isView(bytes)) buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   else throw new Error("the file contents must be binary data");
+  // Only meshes: a renderer that can write any name could drop an .exe and then name it as llama-server in settings.
+  if (!/\.glb$/i.test(safeName(name))) throw new Error("only .glb mesh files can be saved here");
   if (buf.length > MAX_BYTES) throw new Error("that file is too large to save here");
   const out = path.join(dir, safeName(name));
   fs.writeFileSync(out, buf);
