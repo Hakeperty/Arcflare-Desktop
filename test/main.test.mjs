@@ -349,6 +349,7 @@ test("the first-run screen names the release file that exists for each machine",
   const { suggestBuild } = require("../electron/setup.js");
   assert.match(suggestBuild("apple", "darwin", "arm64").file, /macos-arm64\.tar\.gz$/);
   assert.match(suggestBuild("apple", "darwin", "x64").why, /Intel Mac/);
+  assert.doesNotMatch(suggestBuild("apple", "darwin", "x64").file, /arm64/);
   assert.match(suggestBuild("nvidia", "linux", "x64").file, /ubuntu-cuda-12\.8 or 13\.5-x64\.tar\.gz.*cudart/);
   assert.equal(suggestBuild("nvidia", "linux", "arm64").backend, "cuda");
   assert.match(suggestBuild("amd", "win32", "arm64").file, /win-vulkan-arm64\.zip$/);

@@ -83,7 +83,7 @@ function suggestBuild(vendor, p = process.platform, cpu = process.arch) {
   if (p === "darwin") {
     return {
       backend: "metal",
-      file: "llama-…-bin-macos-arm64.tar.gz",
+      file: cpu === "arm64" ? "llama-…-bin-macos-arm64.tar.gz" : "none: llama.cpp publishes no Intel Mac build",
       why: cpu === "arm64" ? "Macs use Metal, built into the macOS build."
         : "llama.cpp publishes a macOS build for Apple silicon only. On an Intel Mac, install llama.cpp another way (see its install guide) and point ArcFlare at llama-server.",
       folder: path.join(home, "llamacpp"),
