@@ -2,7 +2,7 @@
 // storage; the model, the prompt and the replies never leave the machine.
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { api, on, rc, uid, type ChatMessage, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent } from "../lib/api";
+import { api, on, rc, uid, type ChatMessage, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
 import { Markdown } from "../ui/md";
 import { Progress, fmtCtx, EmptyState, pressable } from "../ui/kit";
 import { progressText, type View } from "../App";
@@ -24,11 +24,12 @@ function saveConvos(c: Convo[]) {
 }
 const newConvo = (): Convo => ({ id: uid(), title: "New chat", system: DEFAULT_SYSTEM, turns: [], created: Date.now() });
 
-export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhone }: {
+export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhone, info, openSetup }: {
   /** False while another screen is showing (this one stays mounted, hidden). */
   active: boolean;
   loaded: LoadedModel | null; progress: ModelProgress | null; go: (v: View) => void;
   remote: RcStatus | null; phoneChat: number; openPhone: () => void;
+  info: SystemInfo | null; openSetup: () => void;
 }) {
   const [phoneMode, setPhoneMode] = useState(phoneChat > 0);
   useEffect(() => { if (phoneChat > 0) setPhoneMode(true); }, [phoneChat]);
@@ -222,6 +223,11 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
                     prompts={startersFor(loaded.id)} onPrompt={(t) => (t.endsWith(":") ? setInput(t + "\n") : busy === null ? void send(t) : undefined)}>
                     It runs on this computer. Nothing you type is sent anywhere.
                   </EmptyState>
+                : info && !info.llamaServer
+                  ? <EmptyState mood="search" seed="chat-engine" title="Set up the engine first"
+                      action={<button className="btn primary" onClick={openSetup}>set up the engine</button>}>
+                      Models need llama.cpp to run, and it was not found on this computer.
+                    </EmptyState>
                 : models.length
                   ? <EmptyState mood="search" seed="chat-load" title="Pick a model and press load">
                       ArcFlare sizes its context to the VRAM you have free, then you can chat.

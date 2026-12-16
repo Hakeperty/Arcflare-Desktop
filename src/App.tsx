@@ -135,7 +135,7 @@ export function App() {
           {/* Chat stays mounted: a reply that is still streaming keeps arriving
               (and can still be stopped) while another screen is open. */}
           <div style={{ display: view === "chat" ? "contents" : "none" }}>
-            <Chat active={view === "chat"} loaded={loaded} progress={progress} go={setView} remote={remote} phoneChat={phoneChat} openPhone={() => setPhoneOpen(true)} />
+            <Chat active={view === "chat"} loaded={loaded} progress={progress} go={setView} remote={remote} phoneChat={phoneChat} openPhone={() => setPhoneOpen(true)} info={info} openSetup={() => setWelcome(true)} />
           </div>
           {view === "agent" && <Agent loaded={loaded} go={setView} />}
           {view === "studio" && <Studio loaded={loaded} />}
