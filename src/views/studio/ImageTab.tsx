@@ -60,7 +60,7 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
         </div>
         {backend === "sdcpp" ? (
           models && !models.sd ? (
-            <div className="empty" style={{ textAlign: "left" }}>
+            <div className="panel" style={{ padding: 12, borderColor: "var(--accent)", fontSize: 13 }}>
               stable-diffusion.cpp isn't installed. Get a release from <a href="https://github.com/leejet/stable-diffusion.cpp/releases" target="_blank" rel="noreferrer">github.com/leejet/stable-diffusion.cpp</a> and set its path in Settings.
             </div>
           ) : (

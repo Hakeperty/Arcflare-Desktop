@@ -309,11 +309,11 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
           </select>
         </Field>
         {model && !model.installed && (
-          <div className="panel" style={{ padding: 10, borderColor: "var(--accent)" }}>
-            <div style={{ fontSize: 13, marginBottom: 8 }}>Not set up yet. Setup installs its code and packages.</div>
+          <div className="panel" style={{ padding: 12, borderColor: "var(--accent)" }}>
+            <div style={{ fontSize: 13, marginBottom: 10 }}>Not set up yet. Setup installs its code and packages.</div>
             <div className="row wrap">
               <button className="btn primary sm" onClick={() => setUp("cuda")}>set up (NVIDIA)</button>
-              <button className="btn sm" onClick={() => setUp("cpu")}>CPU / Mac</button>
+              <button className="btn sm" onClick={() => setUp("cpu")}>set up (CPU / Mac)</button>
             </div>
             {setupJob && <div style={{ marginTop: 8 }}><JobStatus job={setupJob} /></div>}
           </div>

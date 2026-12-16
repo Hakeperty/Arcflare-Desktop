@@ -64,7 +64,7 @@ export function VideoTab() {
         )}
         {m && !m.installed && (
           <div className="panel" style={{ padding: 12, borderColor: "var(--accent)" }}>
-            <div style={{ marginBottom: 8 }}>{m.label} isn't set up yet. Setup makes it its own Python environment and installs its packages (a few GB); the weights download on the first run.</div>
+            <div style={{ fontSize: 13, marginBottom: 10 }}>{m.label} isn't set up yet. Setup makes it its own Python environment and installs its packages (a few GB); the weights download on the first run.</div>
             <div className="row wrap">
               <button className="btn primary sm" onClick={() => setUp("cuda")}>set up (NVIDIA)</button>
               <button className="btn sm" onClick={() => setUp("cpu")}>set up (CPU / Mac)</button>
