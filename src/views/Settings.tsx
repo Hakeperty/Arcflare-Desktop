@@ -58,8 +58,8 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
         <div className="col">
           <Field label="gpu memory between chat and studio">
             <select className="select" value={s.studioVram} onChange={(e) => set("studioVram", e.target.value as S["studioVram"])}>
-              <option value="auto">auto · a studio job that won't fit unloads the chat model; chat reloads it when you need it</option>
-              <option value="keep">keep · never unload the chat model (jobs may run out of memory)</option>
+              <option value="auto">auto · unload the chat model when a studio job needs the room</option>
+              <option value="keep">keep · never unload it (jobs may run out of memory)</option>
             </select>
           </Field>
           <Field label="python for 3D and speech (optional)">
