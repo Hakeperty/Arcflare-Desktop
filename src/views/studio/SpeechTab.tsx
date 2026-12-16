@@ -18,6 +18,7 @@ export function SpeechTab() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [recent, setRecent] = useState<StudioFile[]>([]);
   const job = useJob(jobId);
   const setupJob = useJob(setupId);
@@ -41,7 +42,9 @@ export function SpeechTab() {
   }
 
   async function run() {
+    if (starting) return;
     setErr("");
+    setStarting(true);
     try {
       const j = await api.tts({
         model: modelId, text, voice: voice || undefined, lang: lang || undefined,
@@ -50,9 +53,10 @@ export function SpeechTab() {
       });
       setJobId(j.id);
     } catch (e) { setErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
-  const running = job?.state === "running";
+  const running = starting || job?.state === "running";
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 360px", flex: 1, minHeight: 0 }}>
       <div style={{ overflowY: "auto", padding: 18 }} className="col">

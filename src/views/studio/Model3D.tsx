@@ -75,6 +75,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
   const [recentImages, setRecentImages] = useState<StudioFile[]>([]);
   const [recentMeshes, setRecentMeshes] = useState<StudioFile[]>([]);
   const [genErr, setGenErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [imgJobId, setImgJobId] = useState<string | null>(null);
   const [meshJobId, setMeshJobId] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
@@ -116,13 +117,16 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
 
   async function startMesh(img?: string) {
     setGenErr("");
+    setStarting(true);
     try {
       const j = await api.gen3d({ model: modelId, image: img, steps, octree, texture: texture && !!model?.texture });
       setMeshJobId(j.id);
     } catch (e) { setGenErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
   async function generate() {
+    if (starting) return;
     setGenErr("");
     if (source === "image") {
       if (!image) { setGenErr("choose an image first"); return; }
@@ -131,6 +135,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     // Text: draw it first when an image model exists — a picture you can see
     // before meshing — otherwise Hunyuan's own text-to-image path.
     if (imgModels?.sd && imgModel) {
+      setStarting(true);
       try {
         const j = await api.generateImage({
           backend: "sdcpp", model: imgModel, width: 512, height: 512, steps: 20,
@@ -139,9 +144,12 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
         });
         setImgJobId(j.id);
       } catch (e) { setGenErr((e as Error).message); }
+      finally { setStarting(false); }
     } else if (model?.text) {
+      setStarting(true);
       try { const j = await api.gen3d({ model: modelId, prompt, steps, octree }); setMeshJobId(j.id); }
       catch (e) { setGenErr((e as Error).message); }
+      finally { setStarting(false); }
     } else {
       setGenErr("text → 3D needs an image model (Image tab) or a hunyuan3d-2 model");
     }
@@ -296,7 +304,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     }
   }
 
-  const running = imgJob?.state === "running" || meshJob?.state === "running";
+  const running = starting || imgJob?.state === "running" || meshJob?.state === "running";
 
   return (
     <div className="m3d">

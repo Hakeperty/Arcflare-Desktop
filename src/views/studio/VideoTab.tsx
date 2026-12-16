@@ -14,6 +14,7 @@ export function VideoTab() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [recent, setRecent] = useState<StudioFile[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const job = useJob(jobId);
@@ -35,7 +36,7 @@ export function VideoTab() {
 
   const m = useMemo(() => models.find((x) => x.id === modelId), [models, modelId]);
   const problem = videoProblem(m, prompt, image);
-  const running = job?.state === "running";
+  const running = starting || job?.state === "running";
 
   async function setUp(torch: "cuda" | "cpu") {
     setErr("");
@@ -43,8 +44,11 @@ export function VideoTab() {
   }
 
   async function run() {
+    if (starting) return;
     setErr("");
+    setStarting(true);
     try { setJobId((await api.genVideo({ model: modelId, prompt, image: m?.image && image ? image : undefined })).id); } catch (e) { setErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
   return (
