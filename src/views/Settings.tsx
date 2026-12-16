@@ -81,7 +81,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
             </div>
           </Field>
           <Field label="comfyui address">
-            <input className="input" value={s.comfyUrl} onChange={(e) => set("comfyUrl", e.target.value)} />
+            <input className="input" aria-label="ComfyUI address" value={s.comfyUrl} onChange={(e) => set("comfyUrl", e.target.value)} />
           </Field>
         </div>
       </Panel>
