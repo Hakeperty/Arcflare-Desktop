@@ -378,8 +378,8 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
       {/* --------------------------------------------------------- viewer */}
       <div className="m3d-view" style={{ position: "relative", minWidth: 0, display: "flex", flexDirection: "column" }}>
         <div className="row" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border)", gap: 6 }}>
-          <button className={`btn sm${tool === "select" ? " on" : ""}`} onClick={() => setTool("select")} title="S">select</button>
-          <button className={`btn sm${tool === "orbit" ? " on" : ""}`} onClick={() => setTool("orbit")} title="S">orbit</button>
+          <button className={`btn sm${tool === "select" ? " on" : ""}`} onClick={() => setTool("select")} title="S (toggles select / orbit)">select</button>
+          <button className={`btn sm${tool === "orbit" ? " on" : ""}`} onClick={() => setTool("orbit")} title="S (toggles select / orbit)">orbit</button>
           <span className="dim mono truncate grow" style={{ fontSize: 11 }}>{tool === "select" ? "drag paints · shift adds · alt removes" : "drag to orbit · right-drag pans"}</span>
           <button className={`btn sm${wire ? " on" : ""}`} onClick={() => { setWire(!wire); viewer.current?.setWireframe(!wire); }}>wire</button>
           <button className="btn sm" onClick={() => viewer.current?.frame()} title="F">frame</button>
