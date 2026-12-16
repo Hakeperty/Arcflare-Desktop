@@ -35,7 +35,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
         <div className="col">
           <Field label="llama-server">
             <div className="row">
-              <input className="input" value={s.llamaServer} placeholder={info?.llamaServer || "found automatically"} onChange={(e) => set("llamaServer", e.target.value)} />
+              <input className="input" value={s.llamaServer} placeholder={info?.llamaServer || "not found: browse to llama-server"} onChange={(e) => set("llamaServer", e.target.value)} />
               <button className="btn sm" onClick={() => pick("llamaServer")}>browse</button>
             </div>
           </Field>
@@ -70,7 +70,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
           </Field>
           <Field label="stable-diffusion.cpp (sd / sd-cli)">
             <div className="row">
-              <input className="input" value={s.sdcpp} placeholder="found automatically" onChange={(e) => set("sdcpp", e.target.value)} />
+              <input className="input" value={s.sdcpp} placeholder="searched for automatically: browse if image jobs can't find it" onChange={(e) => set("sdcpp", e.target.value)} />
               <button className="btn sm" onClick={() => pick("sdcpp")}>browse</button>
             </div>
           </Field>
