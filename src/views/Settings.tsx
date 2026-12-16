@@ -28,7 +28,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
   return (
     <div className="page">
      <div style={{ maxWidth: 820 }}>
-      <ViewHead index="08" label="settings" title="Settings" right={<button className="btn sm" onClick={openSetup}>run setup again</button>}>
+      <ViewHead index="09" label="settings" title="Settings" right={<button className="btn sm" onClick={openSetup}>run setup again</button>}>
         Shared with the <code className="md-code">arcflare</code> command line: change it in either place.
       </ViewHead>
 

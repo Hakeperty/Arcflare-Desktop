@@ -180,6 +180,16 @@ async function checkView(label) {
   if (!(await evaluate(viewOk(label)))) throw new Error(`${label} view disappeared after rendering`);
   const errs = problems.slice(before);
   results.push({ name: label, ok: errs.length === 0, errs });
+  // A numbered page eyebrow ("[ 07 ]") is the view's sidebar shortcut; a stale one points at the wrong key.
+  const nums = await evaluate(`(() => {
+    const nav = [...document.querySelectorAll(".sidebar .nav")].find((x) => x.textContent.replace(/\\^\\d|⌘\\d/, "").trim().replace(/^\\//, "").trim().startsWith(${JSON.stringify(label)}));
+    const eyebrow = document.querySelector("main .view-head")?.textContent.match(/^\\[\\s*(\\d+)\\s*\\]/);
+    return eyebrow ? [Number(eyebrow[1]), Number(nav.querySelector(".k").textContent.replace(/\\D/g, ""))] : null;
+  })()`);
+  if (nums && nums[0] !== 0) {
+    const ok = nums[0] === nums[1];
+    results.push({ name: `${label} page number matches its shortcut`, ok, errs: ok ? [] : [`page says ${nums[0]}, shortcut is ${nums[1]}`] });
+  }
 }
 
 async function checkStudioTab(tab) {
