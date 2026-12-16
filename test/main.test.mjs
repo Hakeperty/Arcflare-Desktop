@@ -494,3 +494,11 @@ test("two studio jobs started in the same second get different output files", ()
   writeFileSync(join(tmp, "image-2026-12-16T10-00-00.png"), "x"); // already on disk from an earlier run
   assert.match(stampPath(tmp, "image", "png", now), /-2\.png$/);
 });
+
+test("an image seed too large to be exact is refused before it reaches the engine", () => {
+  assert.doesNotThrow(() => image.checkSeed(undefined));
+  assert.doesNotThrow(() => image.checkSeed(0));
+  assert.doesNotThrow(() => image.checkSeed(123456789));
+  // Number("99999999999999999999") is 1e+20, which sd.cpp cannot read as a seed.
+  for (const bad of [Number("99999999999999999999"), -1, 1.5, NaN, "7"]) assert.throws(() => image.checkSeed(bad), /seed/);
+});

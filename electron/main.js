@@ -269,6 +269,7 @@ handle("image:models", () => image.listImageModels(serve.loadConfig()));
 handle("image:generate", (opts = {}) => {
   const c = serve.loadConfig();
   requireAllowed(opts.initImage, "starting image");
+  image.checkSeed(opts.seed);
   if (opts.backend === "comfy") requireAllowed(opts.workflow, "workflow");
   else if (!image.listImageModels(c).models.some((m) => m.path === opts.model) && !allowed(opts.model)) {
     throw new Error("pick an image model from the list");

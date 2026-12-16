@@ -65,6 +65,12 @@ function listImageModels(cfg = {}) {
   return { sd, models: out.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** A seed must be a whole number the engines can read back exactly; throws in words that say so. */
+function checkSeed(seed) {
+  if (seed == null || seed === "") return;
+  if (!Number.isSafeInteger(seed) || seed < 0) throw new Error("the seed must be a whole number from 0 to 9007199254740991");
+}
+
 /**
  * Generate one image with sd.cpp. Resolves to { file, ms }. Progress from
  * sd.cpp's "  12/20 - 1.23s/it" sampler lines goes to onEvent as percentages.
@@ -192,4 +198,4 @@ async function comfyRun(base, workflowFile, vars, out, { onEvent = () => {}, sig
   }
 }
 
-module.exports = { findSd, listImageModels, sdGenerate, comfyStatus, comfyRun };
+module.exports = { checkSeed, findSd, listImageModels, sdGenerate, comfyStatus, comfyRun };
