@@ -16,6 +16,7 @@ const remote = require("./remote")(eng);
 const agents = require("./agent")(eng);
 const savedSessions = require("./sessions");
 const { writeExport } = require("./files");
+const { applyPatch } = require("./settings");
 const updater = require("./updater")({
   send: (ch, p) => send(ch, p),
   // On unless switched off in Settings; stored in the shared config.json.
@@ -182,20 +183,7 @@ handle("settings:get", () => {
   };
 });
 handle("settings:set", (patch) => {
-  const strings = ["llamaServer", "memoryProfile", "studioVram", "sdcpp", "imageModelsDir", "comfyUrl", "genPython"];
-  const flags = ["stopServerOnQuit", "desktopUpdates", "setupDone", "machine", "desktop", "web"];
-  const c = serve.loadConfig();
-  for (const [k, v] of Object.entries(patch || {})) {
-    if (strings.includes(k)) {
-      if (typeof v !== "string") throw new Error(`${k} must be text`);
-      if (k === "comfyUrl" && v && !/^https?:\/\/[^\s]+$/i.test(v)) throw new Error("the ComfyUI address must start with http:// or https://");
-      c[k] = v;
-    } else if (flags.includes(k)) {
-      if (typeof v !== "boolean") throw new Error(`${k} must be on or off`);
-      c[k] = v;
-    }
-  }
-  serve.saveConfig(c);
+  serve.saveConfig(applyPatch(serve.loadConfig(), patch, serve.MEMORY_PROFILES));
   return true;
 });
 

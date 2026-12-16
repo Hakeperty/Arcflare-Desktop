@@ -419,3 +419,14 @@ test("finished jobs are not kept forever, running ones always are", async () => 
   assert.ok(jobState(running.id), "a running job is never dropped");
   eng.cancelJob(running.id);
 });
+
+test("a settings patch with a profile or GPU choice the app does not have is refused", () => {
+  const { applyPatch } = require("../electron/settings.js");
+  const profiles = { lean: {}, balanced: {}, max: {} };
+  assert.deepEqual(applyPatch({}, { memoryProfile: "max", studioVram: "keep", web: false, bogus: 1 }, profiles), { memoryProfile: "max", studioVram: "keep", web: false });
+  assert.throws(() => applyPatch({}, { memoryProfile: "huge" }, profiles), /memoryProfile must be one of/);
+  assert.throws(() => applyPatch({}, { studioVram: "always" }, profiles), /studioVram must be one of/);
+  assert.deepEqual(applyPatch({ memoryProfile: "odd" }, { memoryProfile: "odd" }, profiles), { memoryProfile: "odd" });
+  assert.throws(() => applyPatch({}, "text", profiles), /must be an object/);
+  assert.throws(() => applyPatch({}, ["a"], profiles), /must be an object/);
+});
