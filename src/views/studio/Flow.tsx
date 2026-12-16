@@ -90,13 +90,17 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
     return toWorld(r.left + r.width / 2, r.top + r.height / 2);
   };
   const [, force] = useState(0);
+  const viewRef = useRef(view); viewRef.current = view;
+  const fittedView = useRef<typeof view | null>(null);
+  const fitLatest = useRef<() => void>(() => {});
   useEffect(() => { force((n) => n + 1); }, [graph, view]);
   // Measure again when the canvas appears or resizes: a tab that mounted while
   // hidden measured every port at 0,0, which drew all the wires as dots.
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => force((n) => n + 1));
+    // A view still showing the last "fit" is refitted to the new size; one the user moved is left alone.
+    const ro = new ResizeObserver(() => { if (viewRef.current === fittedView.current) fitLatest.current(); force((n) => n + 1); });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -112,8 +116,11 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
     const pad = 28;
     const z = Math.min(1, Math.max(0.35, Math.min((w - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0))));
     // Centred, so a short row of nodes doesn't sit against the top of an empty canvas.
-    setView({ z, x: (w - (x1 - x0) * z) / 2 - x0 * z, y: Math.max(pad, (h - (y1 - y0) * z) / 2) - y0 * z });
+    const v = { z, x: (w - (x1 - x0) * z) / 2 - x0 * z, y: Math.max(pad, (h - (y1 - y0) * z) / 2) - y0 * z };
+    fittedView.current = v;
+    setView(v);
   }
+  fitLatest.current = () => fitView();
   // The first time the canvas has a size (the tab mounts hidden), show the whole flow.
   const fitted = useRef(false);
   useEffect(() => {
