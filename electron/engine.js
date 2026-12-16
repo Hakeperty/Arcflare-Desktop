@@ -280,12 +280,16 @@ Use small, conservative amounts unless the request is emphatic.`;
 // them all in one tray, and the app can be closed with a job running.
 
 const jobs = new Map();
+const MAX_FINISHED_JOBS = 100;
 let jobSeq = 0;
 
 function newJob(kind, title, meta = {}) {
   const job = { id: `job${++jobSeq}`, kind, title, state: "running", stage: "starting", progress: null,
     log: [], result: null, error: null, started: Date.now(), ended: null, meta };
   jobs.set(job.id, job);
+  // The list lives as long as the app: keep the newest finished jobs, and every running one.
+  const finished = [...jobs.values()].filter((j) => j.state !== "running");
+  for (const j of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) jobs.delete(j.id);
   bus.emit("job:update", publicJob(job));
   return job;
 }

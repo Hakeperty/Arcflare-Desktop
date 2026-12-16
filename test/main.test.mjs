@@ -408,3 +408,14 @@ test("turning phone control off drops the phone messages still waiting for the m
   await sleep(50);
   assert.deepEqual(asked, ["zero"], "messages queued before Stop must not run");
 });
+
+test("finished jobs are not kept forever, running ones always are", async () => {
+  const running = eng.studioJob("image", "keeps running", ({ signal }) => new Promise((_, rej) => signal.addEventListener("abort", () => rej(new Error("x")))), 0);
+  for (let i = 0; i < 150; i++) eng.studioJob("image", "quick", async () => ({}), 0);
+  await until(() => eng.jobs().filter((j) => j.state === "done").length >= 100, "the quick jobs");
+  await sleep(50);
+  eng.studioJob("image", "one more", async () => ({}), 0);
+  assert.ok(eng.jobs().length <= 102, `kept ${eng.jobs().length} jobs`);
+  assert.ok(jobState(running.id), "a running job is never dropped");
+  eng.cancelJob(running.id);
+});
