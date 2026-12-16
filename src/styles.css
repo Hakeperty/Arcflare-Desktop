@@ -143,6 +143,7 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
   font: 13px var(--mono);
 }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
+.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The dropdown in the app's own style: square, with an amber chevron, not the system's. */
 .select {
   appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px; text-overflow: ellipsis;
@@ -239,8 +240,6 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
 /* Native controls in the accent colour instead of the browser's blue. */
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--accent); }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-/* Text fields already show focus on their border; a second ring around it doubled the line. */
-.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: none; }
 
 /* Quiet, quick transitions on things you point at. */
 .btn, .nav, .card, .tab, .chip, .agent-tool-h { transition: border-color .12s, color .12s, background-color .12s; }
@@ -380,8 +379,6 @@ input[type="color"]::-webkit-color-swatch { border: none; }
 /* ------------------------------------------------------ glossary terms ---- */
 .term { position: relative; border-bottom: 1px dotted var(--muted-2); cursor: help; }
 .term:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-/* Text fields already show focus on their border; a second ring around it doubled the line. */
-.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: none; }
 .term-tip { position: absolute; left: 0; top: calc(100% + 6px); z-index: 90; width: 260px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--accent); font: 12.5px/1.5 var(--sans, system-ui); color: var(--muted); text-transform: none; letter-spacing: normal; white-space: normal; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .term-tip b { display: block; color: var(--fg); margin-bottom: 4px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
