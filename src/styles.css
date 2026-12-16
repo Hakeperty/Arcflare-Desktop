@@ -246,7 +246,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* View header: label, title, one line, optional controls. */
 .view-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
-.view-head > .grow { flex: 1 1 320px; }
+.view-head > .grow { flex: 1 1 440px; }
+.view-head > .row { margin-left: auto; }
 .view-head .h1 { margin: 6px 0 2px; }
 .view-head-p { margin: 4px 0 0; color: var(--muted); max-width: 720px; }
 
