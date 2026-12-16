@@ -299,7 +299,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
   const running = imgJob?.state === "running" || meshJob?.state === "running";
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "300px 1fr 300px", flex: 1, minHeight: 0 }}>
+    <div className="m3d">
       {/* ------------------------------------------------------- generate */}
       <div style={{ borderRight: "1px solid var(--border)", overflowY: "auto", padding: 12 }} className="col">
         <div className="label"><span className="a">[ gen ]</span> // make a model</div>
@@ -376,7 +376,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
       </div>
 
       {/* --------------------------------------------------------- viewer */}
-      <div style={{ position: "relative", minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <div className="m3d-view" style={{ position: "relative", minWidth: 0, display: "flex", flexDirection: "column" }}>
         <div className="row" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border)", gap: 6 }}>
           <button className={`btn sm${tool === "select" ? " on" : ""}`} onClick={() => setTool("select")} title="S">select</button>
           <button className={`btn sm${tool === "orbit" ? " on" : ""}`} onClick={() => setTool("orbit")} title="S">orbit</button>
@@ -392,7 +392,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
           onContextMenu={(e) => e.preventDefault()} />
         {!meshPath && (
           <div style={{ position: "absolute", inset: "40px 0 0 0", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-            <div className="empty col" style={{ background: "var(--bg)", alignItems: "center", gap: 10, padding: "20px 28px" }}>
+            <div className="empty col" style={{ background: "var(--bg)", alignItems: "center", gap: 10, padding: "16px 20px", maxWidth: "min(360px, calc(100% - 24px))", boxSizing: "border-box" }}>
               <Mascot mood="search" size={76} className="center" />
               <div><b style={{ color: "var(--fg)" }}>No model on the table yet</b></div>
               <div>Make one from a photo or a sentence on the left, or open a .glb you already have.</div>
