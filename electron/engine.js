@@ -440,11 +440,18 @@ function genSetup(id, opts = {}) {
   const m = id ? gen.byId(id) : null;
   if (!m) throw new Error(`no studio model "${id}"`);
   if (opts.torch && !/^[a-z0-9]+$/.test(String(opts.torch))) throw new Error("unknown torch build");
+  // Set-ups share one venv per environment (pip) and one repo checkout, so two at once corrupt each other.
+  const env = m.env || "";
+  const running = [...jobs.values()].find((j) => j.kind === "setup" && j.state === "running" && j.meta && j.meta.model && j.meta.env === env);
+  if (running) {
+    if (running.meta.model === m.id) return publicJob(running);
+    throw new Error(`${running.meta.model} is still being set up and shares this environment: wait for it to finish`);
+  }
   const args = ["gen", "setup", m.id];
   if (opts.torch) args.push("--torch", opts.torch);
   if (opts.torchFrom) args.push("--torch-from", opts.torchFrom);
   if (opts.texture) args.push("--texture");
-  return cliJob("setup", `Set up ${m.id}`, args, { model: m.id });
+  return cliJob("setup", `Set up ${m.id}`, args, { model: m.id, env });
 }
 
 function genStatus() {

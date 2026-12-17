@@ -506,3 +506,15 @@ test("an image seed too large to be exact is refused before it reaches the engin
   // Number("99999999999999999999") is 1e+20, which sd.cpp cannot read as a seed.
   for (const bad of [Number("99999999999999999999"), -1, 1.5, NaN, "7"]) assert.throws(() => image.checkSeed(bad), /seed/);
 });
+
+test("a second set-up of the same model joins the running one instead of starting another", async () => {
+  const a = eng.genSetup("triposr");
+  const b = eng.genSetup("triposr");
+  assert.equal(b.id, a.id);
+  assert.equal(eng.jobs().filter((j) => j.kind === "setup").length, 1);
+  eng.cancelJob(a.id);
+  await until(() => jobState(a.id).state === "cancelled", "the set-up to stop");
+  const c = eng.genSetup("triposr"); // a finished set-up does not block a new one
+  assert.notEqual(c.id, a.id);
+  eng.cancelJob(c.id);
+});
