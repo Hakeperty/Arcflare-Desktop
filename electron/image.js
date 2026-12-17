@@ -174,9 +174,13 @@ async function comfyRun(base, workflowFile, vars, out, { onEvent = () => {}, sig
   const t0 = Date.now();
   for (;;) {
     if (signal && signal.aborted) {
-      // Stopping the poll alone leaves ComfyUI rendering: drop it from the queue and interrupt it.
+      // Stopping the poll alone leaves ComfyUI rendering: drop it from the queue, and interrupt it only if it
+      // is the one running, since an older ComfyUI interrupts whatever runs, which may be someone else's.
       await comfyRequest(base, "POST", "/queue", { delete: [id] }).catch(() => {});
-      await comfyRequest(base, "POST", "/interrupt", { prompt_id: id }).catch(() => {});
+      try {
+        const q = JSON.parse((await comfyRequest(base, "GET", "/queue")).buf.toString());
+        if ((q.queue_running || []).some((item) => item[1] === id)) await comfyRequest(base, "POST", "/interrupt", { prompt_id: id });
+      } catch { /* ComfyUI gone or busy: nothing more to stop */ }
       throw new Error("cancelled");
     }
     await new Promise((r) => setTimeout(r, 1000));

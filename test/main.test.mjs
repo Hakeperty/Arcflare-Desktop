@@ -329,23 +329,27 @@ test("a ComfyUI workflow that finishes without an image fails instead of waiting
   await assert.rejects(image.comfyRun(`http://127.0.0.1:${port}`, wf, { prompt: "x" }, join(tmp, "out2.png")), /without saving an image/);
 });
 
-test("cancelling a ComfyUI image tells ComfyUI to stop it, not only the app", async () => {
-  const calls = [];
-  const ac = new AbortController();
-  const port = await listen((req, res) => {
-    const chunks = [];
-    req.on("data", (d) => chunks.push(d));
-    req.on("end", () => {
-      calls.push(`${req.method} ${req.url} ${Buffer.concat(chunks).toString()}`);
-      if (req.url === "/prompt") { res.end('{"prompt_id":"p3"}'); setTimeout(() => ac.abort(), 200); }
-      else res.end("{}"); // still running: no history entry yet
+test("cancelling a ComfyUI image stops it in ComfyUI, and never interrupts another prompt", async () => {
+  for (const running of ["p3", "p9"]) {
+    const calls = [];
+    const ac = new AbortController();
+    const port = await listen((req, res) => {
+      const chunks = [];
+      req.on("data", (d) => chunks.push(d));
+      req.on("end", () => {
+        calls.push(`${req.method} ${req.url} ${Buffer.concat(chunks).toString()}`);
+        if (req.url === "/prompt") { res.end('{"prompt_id":"p3"}'); setTimeout(() => ac.abort(), 200); }
+        else if (req.method === "GET" && req.url === "/queue") res.end(JSON.stringify({ queue_running: [[0, running, {}, {}, []]], queue_pending: [] }));
+        else res.end("{}"); // still running: no history entry yet
+      });
     });
-  });
-  const wf = join(tmp, "wf3.json");
-  writeFileSync(wf, JSON.stringify({ 6: { inputs: { text: "{{prompt}}" } } }));
-  await assert.rejects(image.comfyRun(`http://127.0.0.1:${port}`, wf, { prompt: "x" }, join(tmp, "out3.png"), { signal: ac.signal }), /cancelled/);
-  assert.ok(calls.includes('POST /interrupt {"prompt_id":"p3"}'), calls.join(" | "));
-  assert.ok(calls.includes('POST /queue {"delete":["p3"]}'), calls.join(" | "));
+    const wf = join(tmp, "wf3.json");
+    writeFileSync(wf, JSON.stringify({ 6: { inputs: { text: "{{prompt}}" } } }));
+    await assert.rejects(image.comfyRun(`http://127.0.0.1:${port}`, wf, { prompt: "x" }, join(tmp, "out3.png"), { signal: ac.signal }), /cancelled/);
+    assert.ok(calls.includes('POST /queue {"delete":["p3"]}'), calls.join(" | "));
+    // Interrupt only when our prompt is the one running: an older ComfyUI stops whatever runs.
+    assert.strictEqual(calls.some((c) => c.startsWith("POST /interrupt")), running === "p3", calls.join(" | "));
+  }
 });
 
 // ------------------------------------------------------------- gen setup ----
