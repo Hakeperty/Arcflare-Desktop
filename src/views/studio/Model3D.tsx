@@ -26,6 +26,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const parts = useRef<Part[]>([]);
+  const meshGen = useRef(0); // counts meshes loaded, so a plan can tell it was made for an older one
   const [meshPath, setMeshPath] = useState<string | null>(null);
   const [meshStats, setMeshStats] = useState<{ faces: number; verts: number } | null>(null);
   const [wire, setWire] = useState(false);
@@ -47,6 +48,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
       const root = await v.load(fileUrl(path, Date.now()));
       if (!root) return;   // a newer open, or the viewer closing, came first
       parts.current = prepareParts(root);
+      meshGen.current++;
       refreshColours(parts.current, showSel);
       setMeshPath(path);
       setMeshStats(stats(parts.current));
@@ -247,6 +249,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     const text = instruction.trim();
     if (!text || !parts.current.length) return;
     setPlanning(true);
+    const forMesh = meshGen.current;
     let ops: Op[] = [];
     let via = "keyword parser";
     try {
@@ -259,6 +262,10 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     } catch { /* fall through to the parser */ }
     if (!ops.length) ops = parseInstruction(text);
     setPlanning(false);
+    if (forMesh !== meshGen.current) {
+      setLog((l) => ["another model was opened while this was planned, so the edit was not applied", ...l].slice(0, 30));
+      return;
+    }
     if (!ops.length) {
       setLog((l) => [`didn't understand "${text}" — try bigger, smaller, taller, smooth, flatten, up, paint red, remove`, ...l].slice(0, 30));
       return;
