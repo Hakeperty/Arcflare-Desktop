@@ -331,14 +331,31 @@ function failureReason(log) {
   return null;
 }
 
+// A job's command runs in its own process group (not on Windows, where taskkill /T finds the tree),
+// so a cancel stops what it started too (pip, git, a download), not only the CLI. As killTree in
+// arcflare/lib/agent/tools.js, but SIGTERM, so pip can stop cleanly.
+function spawnTree(cmd, args, opts) {
+  return spawn(cmd, args, { ...opts, detached: process.platform !== "win32" });
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (process.platform === "win32") require("child_process").spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try { child.kill(); } catch { /* gone */ }
+  }
+}
+
 /** Run a CLI command as a job (pull, gen setup, engine install), streaming its output. */
 function cliJob(kind, title, args, meta) {
   const job = newJob(kind, title, meta);
-  const child = spawn(process.execPath, [ARCFLARE_BIN, ...args], {
+  const child = spawnTree(process.execPath, [ARCFLARE_BIN, ...args], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
     windowsHide: true,
   });
-  job.abort = () => { try { child.kill(); } catch { /* gone */ } };
+  job.abort = () => killTree(child);
   child.on("error", (e) => update(job, { state: "failed", error: e.message }));
   const onData = (d) => {
     for (const raw of d.toString().split(/\r?\n|\r/)) {
@@ -768,5 +785,5 @@ module.exports = {
   storeList, storeSkillAdd, storeSkillRemove, storeMcpAdd, storeMcpRemove, skillsList, skillSet,
   linuxTerminal, LINUX_TERMINALS, winStartLine,
   harnessList, launchHarness, spawnFirst, failureReason, cancelJob, jobs: () => [...jobs.values()].map(publicJob),
-  studioDir, stamp, studioJob, cliJob, makeRoomFor, shutdown, cfg, state, pool,
+  studioDir, stamp, studioJob, cliJob, spawnTree, killTree, makeRoomFor, shutdown, cfg, state, pool,
 };

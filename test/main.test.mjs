@@ -518,3 +518,16 @@ test("a second set-up of the same model joins the running one instead of startin
   assert.notEqual(c.id, a.id);
   eng.cancelJob(c.id);
 });
+
+test("cancelling a CLI job also stops the programs it started, such as pip", { skip: process.platform === "win32" && "taskkill is checked by hand on Windows" }, async () => {
+  // The job's command starts a child of its own and prints that child's pid, as the CLI does with pip.
+  const child = eng.spawnTree(process.execPath, ["-e", `const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" }); console.log(c.pid); setTimeout(() => {}, 60000);`], { stdio: ["ignore", "pipe", "ignore"] });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  await until(() => /\d+\n/.test(out), "the grandchild's pid");
+  const grandchild = Number(out.trim());
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  assert.ok(alive(grandchild));
+  eng.killTree(child);
+  await until(() => !alive(grandchild), "the grandchild to stop");
+});
