@@ -520,14 +520,24 @@ test("a second set-up of the same model joins the running one instead of startin
 });
 
 test("cancelling a CLI job also stops the programs it started, such as pip", { skip: process.platform === "win32" && "taskkill is checked by hand on Windows" }, async () => {
-  // The job's command starts a child of its own and prints that child's pid, as the CLI does with pip.
-  const child = eng.spawnTree(process.execPath, ["-e", `const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" }); console.log(c.pid); setTimeout(() => {}, 60000);`], { stdio: ["ignore", "pipe", "ignore"] });
-  let out = "";
-  child.stdout.on("data", (d) => { out += d; });
-  await until(() => /\d+\n/.test(out), "the grandchild's pid");
-  const grandchild = Number(out.trim());
+  // Loaded into the job's arcflare process: it starts a child, as the CLI does with pip, notes its pid and stays up.
+  const pidFile = join(tmp, "grandchild.pid");
+  const preload = join(tmp, "start-grandchild.cjs");
+  // The child must not inherit the preload, or every child would start another.
+  writeFileSync(preload, `delete process.env.NODE_OPTIONS; const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); process.exit = () => {}; setTimeout(() => {}, 60000);`);
+  const before = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `--require ${preload}`;
+  let job;
+  try { job = eng.cliJob("setup", "stand-in set-up", ["--version"], {}); } finally {
+    if (before === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before;
+  }
+  let grandchild = 0;
+  // Starting node with the preload can take seconds on a busy machine, longer than until() waits.
+  for (let i = 0; i < 300 && !grandchild; i++) { try { grandchild = Number(readFileSync(pidFile, "utf8")); } catch { await sleep(50); } }
+  assert.ok(grandchild > 0, "the job's process did not start its child within 15 s");
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   assert.ok(alive(grandchild));
-  eng.killTree(child);
+  eng.cancelJob(job.id);
   await until(() => !alive(grandchild), "the grandchild to stop");
 });

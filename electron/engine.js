@@ -785,5 +785,5 @@ module.exports = {
   storeList, storeSkillAdd, storeSkillRemove, storeMcpAdd, storeMcpRemove, skillsList, skillSet,
   linuxTerminal, LINUX_TERMINALS, winStartLine,
   harnessList, launchHarness, spawnFirst, failureReason, cancelJob, jobs: () => [...jobs.values()].map(publicJob),
-  studioDir, stamp, studioJob, cliJob, spawnTree, killTree, makeRoomFor, shutdown, cfg, state, pool,
+  studioDir, stamp, studioJob, cliJob, makeRoomFor, shutdown, cfg, state, pool,
 };
