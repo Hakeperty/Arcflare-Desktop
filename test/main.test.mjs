@@ -161,6 +161,7 @@ test("a chat longer than the model's context keeps answering: the oldest turns s
   assert.deepEqual(sent.slice(1), [...history, last].slice(-(sent.length - 1)), "what is sent is the newest part, unchanged");
   assert.equal(sent[1].role, "user", "whole turns are left out, so the first message is a question");
   assert.equal(r.use.ctx, 8192);
+  assert.equal(r.use.model, "fake:q4", "the page shows the figures only while this model is loaded");
   assert.equal(r.use.dropped, history.length + 2 - sent.length);
   assert.ok(r.use.tokens <= 4097, `no room left for a reply: ${r.use.tokens} of 8192`);
   assert.ok(r.use.tokens > 2048, `more was left out than needed: ${r.use.tokens}`);

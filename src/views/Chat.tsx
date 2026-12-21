@@ -9,6 +9,7 @@ import { progressText, type View } from "../App";
 import { Term } from "../ui/Term";
 import { createBatcher, createSpeedMeter } from "../lib/stream";
 import { startersFor } from "../lib/starters";
+import { currentUse } from "../lib/contextUse";
 
 type Turn = ChatMessage & { id: string; reasoning?: string; tokPerSec?: number | null; use?: ContextUse; error?: string };
 type Convo = { id: string; title: string; system: string; turns: Turn[]; created: number };
@@ -257,17 +258,18 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
               {convo.turns.length > 0 && <button className="btn sm ghost" title="Ask the last question again" onClick={regenerate} disabled={!!busy}>retry</button>}
             </div>
           </div>
-          <ContextLine turns={convo.turns} />
+          <ContextLine loaded={loaded} turns={busy && streaming.current?.convoId === convo.id ? convo.turns.slice(0, -2) : convo.turns} />
         </div>
       </section>
     </div>
   );
 }
 
-/** How much of the model's context the conversation took at its last reply, and whether older messages were left out. */
-function ContextLine({ turns }: { turns: Turn[] }) {
-  const use = [...turns].reverse().find((t) => t.use)?.use;
-  if (!use || (use.tokens == null && !use.dropped)) return null;
+/** How much of the model's context the conversation took at its last reply, and whether older messages were left out.
+    While the next reply streams, `turns` ends before its question, so the line stays put. */
+function ContextLine({ turns, loaded }: { turns: Turn[]; loaded: LoadedModel | null }) {
+  const use = currentUse(turns, loaded);
+  if (!use) return null;
   const n = (x: number) => x.toLocaleString("en");
   return (
     <div style={{ maxWidth: 820, margin: "8px auto 0" }}>
@@ -392,7 +394,7 @@ function PhoneConversation({ remote, loaded, openPhone }: { remote: RcStatus | n
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <button className="btn primary" onClick={send} disabled={!input.trim()}>send</button>
         </div>
-        <ContextLine turns={turns} />
+        <ContextLine loaded={loaded} turns={live ? turns.slice(0, -1) : turns} />
       </div>
     </section>
   );

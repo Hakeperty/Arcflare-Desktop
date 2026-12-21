@@ -285,7 +285,7 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
         resolve({
           text,
           tokPerSec: timings && timings.predicted_per_second ? Math.round(timings.predicted_per_second * 10) / 10 : null,
-          use: { tokens: usage ? usage.prompt_tokens + usage.completion_tokens : null, ctx: m.ctx, dropped: fit.dropped },
+          use: { tokens: usage ? usage.prompt_tokens + usage.completion_tokens : null, model: m.id, ctx: m.ctx, dropped: fit.dropped },
         });
       });
       res.on("error", (e) => { chats.delete(requestId); reject(e); });
