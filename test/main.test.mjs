@@ -188,6 +188,8 @@ test("a chat whose newest messages are the densest still fits after the older on
   const r = await eng.chat("dense", { messages });
   assert.equal(r.text, "ok");
   assert.ok(asked.at(-1).length >= 2);
+  assert.deepEqual(asked.at(-1).map((m) => m.role), ["user", "assistant", "user"], "the last turn is shortened, not lost");
+  assert.equal(asked.at(-1).at(-1).content, "hi", "the new message is never shortened");
 });
 
 test("a long chat in Chinese or emoji fits too, also when the server cannot count tokens", async () => {
