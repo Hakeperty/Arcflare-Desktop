@@ -23,6 +23,7 @@ const { stampPath } = require("./files");
 const hub = require("arcflare/lib/hub");
 const harness = require("arcflare/lib/harness");
 const { ResidentPool } = require("arcflare/lib/gen/resident");
+const context = require("arcflare/lib/agent/context");
 
 // Arcs (ArcFlare's own models) arrived in engine 1.3; an older engine has none.
 let arcs = null;
@@ -173,6 +174,37 @@ async function chat(requestId, opts) {
   try { return await streamChat(requestId, opts); } catch (e) { chats.delete(requestId); throw e; }
 }
 
+/**
+ * What of a conversation is sent: all of it while it fits, otherwise the system
+ * prompt and the newest turns, with room kept for the reply. llama-server refuses
+ * a prompt longer than its context, so without this a long chat could not go on.
+ */
+async function fitToContext(messages, m, maxTokens) {
+  const budget = Math.min(context.planBudget(m.ctx, maxTokens).promptBudget, Math.floor(m.ctx * 0.75));
+  const system = messages[0].role === "system" ? [messages[0]] : [];
+  const all = messages.slice(system.length);
+  let rest = all;
+  while (m.ctx && rest.length > 1) {
+    const sent = [...system, ...rest];
+    const text = sent.map((x) => x.content).join("\n");
+    if (text.length + sent.length * 4 <= budget) break; // a token is a character or more, so this fits uncounted
+    // compact() estimates tokens from the length; the server's own count says how far off that is for this text.
+    const estimated = context.totalTokens(sent);
+    const counted = await context.countTokens(m.port, text);
+    const room = counted ? (budget * estimated) / (counted + sent.length * 4) : budget;
+    if (estimated <= room) break;
+    // Leave out in steps of a quarter of the room: the first message sent then stays the same for
+    // several turns, and the server can reuse what it has already read.
+    const target = estimated - Math.ceil((estimated - room) / (room / 4)) * (room / 4);
+    // compact() never drops the first message, so there is always a system message in that place.
+    const kept = context.compact([system[0] || { role: "system", content: "" }, ...rest], target, { keepRecent: 1 }).messages.slice(1);
+    while (kept.length > 1 && kept[0].role === "assistant") kept.shift(); // an answer without its question
+    if (kept.length >= rest.length) break; // nothing more can go
+    rest = kept;
+  }
+  return { messages: [...system, ...rest], dropped: all.length - rest.length };
+}
+
 async function streamChat(requestId, { messages, temperature, maxTokens }) {
   const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
@@ -186,10 +218,13 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
     messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
     if (temperature == null && arc.sampling && arc.sampling.temperature != null) temperature = arc.sampling.temperature;
   }
+  const fit = await fitToContext(messages, m, maxTokens);
+  if (!chats.has(requestId)) throw new Error("stopped");
   const body = JSON.stringify({
     model: m.servedId,
-    messages,
+    messages: fit.messages,
     stream: true,
+    stream_options: { include_usage: true }, // the whole prompt's tokens; timings count only the part not cached
     temperature: temperature ?? 0.7,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
     // Ask llama.cpp for its own timings in the final chunk.
@@ -203,12 +238,13 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
       if (res.statusCode >= 400) {
         let err = "";
         res.on("data", (d) => (err += d));
-        res.on("end", () => { chats.delete(requestId); reject(new Error(`the model answered ${res.statusCode}: ${err.slice(0, 200)}`)); });
+        res.on("end", () => { chats.delete(requestId); reject(new Error(tooLong(err) || `the model answered ${res.statusCode}: ${err.slice(0, 200)}`)); });
         return;
       }
       let buf = "";
       let text = "";
       let timings = null;
+      let usage = null;
       let failed = null;
       res.setEncoding("utf8"); // a multi-byte character split across two chunks stays whole
       res.on("data", (d) => {
@@ -225,6 +261,7 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
             // A failure in the middle of a reply (out of GPU memory, say) arrives as an error object.
             if (j.error) { failed = String((j.error && j.error.message) || j.error).slice(0, 300); continue; }
             if (j.timings) timings = j.timings;
+            if (j.usage) usage = j.usage;
             const d0 = j.choices && j.choices[0] && j.choices[0].delta;
             if (!d0) continue;
             if (d0.reasoning_content) bus.emit("chat:delta", { requestId, kind: "reasoning", text: d0.reasoning_content });
@@ -238,8 +275,7 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
         resolve({
           text,
           tokPerSec: timings && timings.predicted_per_second ? Math.round(timings.predicted_per_second * 10) / 10 : null,
-          promptTokens: timings ? timings.prompt_n : null,
-          outputTokens: timings ? timings.predicted_n : null,
+          use: { tokens: usage ? usage.prompt_tokens + usage.completion_tokens : null, ctx: m.ctx, dropped: fit.dropped },
         });
       });
       res.on("error", (e) => { chats.delete(requestId); reject(e); });
@@ -248,6 +284,15 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
     chats.set(requestId, req);
     req.end(body);
   });
+}
+
+/** llama-server's refusal of an over-long prompt, in words that say what to do; null for any other error. */
+function tooLong(body) {
+  let e;
+  try { e = JSON.parse(body).error; } catch { return null; }
+  if (!e || e.type !== "exceed_context_size_error") return null;
+  const n = (x) => Number(x).toLocaleString("en");
+  return `this message and the system prompt take ${n(e.n_prompt_tokens)} tokens, and the model's context holds ${n(e.n_ctx)}. Shorten the message, or load a model with a longer context`;
 }
 
 function stopChat(requestId) {

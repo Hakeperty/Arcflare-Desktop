@@ -72,7 +72,9 @@ export type ModelProgress = {
 };
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-export type ChatResult = { text: string; tokPerSec: number | null; promptTokens: number | null; outputTokens: number | null };
+/** Tokens the conversation took at the last reply (null when the server did not say), and how many older messages were not sent. */
+export type ContextUse = { tokens: number | null; ctx: number; dropped: number };
+export type ChatResult = { text: string; tokPerSec: number | null; use: ContextUse };
 
 export type GenModel = {
   id: string;

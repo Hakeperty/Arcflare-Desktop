@@ -122,6 +122,78 @@ test("chat streams deltas and resolves with the text and speed", async () => {
   assert.equal(r.tokPerSec, 12.3);
 });
 
+/** A llama-server that counts one token per 2 characters (4 per digit) and refuses a prompt longer than its context, as the real one does. */
+async function strictLlama(ctx) {
+  const asked = [];
+  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5);
+  const port = await listen(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    if (req.url === "/health") return res.end('{"status":"ok"}');
+    const body = JSON.parse(raw);
+    if (req.url === "/tokenize") return res.end(JSON.stringify({ tokens: Array(tokens(body.content)).fill(1) }));
+    asked.push(body.messages);
+    const n = body.messages.reduce((a, m) => a + tokens(m.content) + 5, 0);
+    if (n > ctx) {
+      res.writeHead(400);
+      return res.end(JSON.stringify({ error: { code: 400, message: `request (${n} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: n, n_ctx: ctx } }));
+    }
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\n`);
+    if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: n, completion_tokens: 1 }, timings: { prompt_n: 3, predicted_n: 1 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+  eng.state.loaded = { id: "fake:q4", servedId: "fake", port, ctx, name: "fake" };
+  return asked;
+}
+const talk = (turns, size) => Array.from({ length: turns }, (_, i) => [
+  { role: "user", content: `q${i} `.padEnd(size, "x") }, { role: "assistant", content: `a${i} `.padEnd(size, "y") }]).flat();
+
+test("a chat longer than the model's context keeps answering: the oldest turns stay behind, the rest is sent", async () => {
+  const asked = await strictLlama(8192);
+  const system = { role: "system", content: "Be brief." };
+  const last = { role: "user", content: "and now?" };
+  const history = talk(40, 1000); // about 40,000 tokens
+  const r = await eng.chat("long", { messages: [system, ...history, last] });
+  assert.equal(r.text, "ok");
+  const sent = asked.at(-1);
+  assert.deepEqual(sent[0], system);
+  assert.deepEqual(sent.slice(1), [...history, last].slice(-(sent.length - 1)), "what is sent is the newest part, unchanged");
+  assert.equal(sent[1].role, "user", "whole turns are left out, so the first message is a question");
+  assert.equal(r.use.ctx, 8192);
+  assert.equal(r.use.dropped, history.length + 2 - sent.length);
+  assert.ok(r.use.tokens <= 4097, `no room left for a reply: ${r.use.tokens} of 8192`);
+  assert.ok(r.use.tokens > 2048, `more was left out than needed: ${r.use.tokens}`);
+  // The next message starts from the same turn, so the server can reuse what it has already read.
+  await eng.chat("long2", { messages: [system, ...history, last, { role: "assistant", content: "ok" }, last] });
+  assert.equal(asked.at(-1)[1].content, sent[1].content);
+});
+
+test("a chat that fits is sent whole, and one without a system prompt can drop its first message", async () => {
+  const asked = await strictLlama(8192);
+  const short = [...talk(2, 100), { role: "user", content: "hi" }];
+  const r = await eng.chat("short", { messages: short });
+  assert.deepEqual(asked.at(-1), short);
+  assert.equal(r.use.dropped, 0);
+  await eng.chat("nosys", { messages: [...talk(40, 1000), { role: "user", content: "hi" }] });
+  assert.equal(asked.at(-1)[0].role, "user");
+  assert.ok(!asked.at(-1)[0].content.startsWith("q0 "));
+});
+
+test("a chat whose newest messages are the densest still fits after the older ones are left out", async () => {
+  const asked = await strictLlama(8192);
+  // The stand-in reads a digit as 4 tokens: the newest turns cost 8 times what the older ones do.
+  const messages = [...talk(30, 1000), ...talk(6, 1000).map((m) => ({ ...m, content: "7".repeat(1000) })), { role: "user", content: "hi" }];
+  const r = await eng.chat("dense", { messages });
+  assert.equal(r.text, "ok");
+  assert.ok(asked.at(-1).length >= 2);
+});
+
+test("one message too long for the context says so in plain words", async () => {
+  await strictLlama(4096);
+  await assert.rejects(eng.chat("huge", { messages: [{ role: "user", content: "x".repeat(20000) }] }),
+    /10,?005 tokens.*4,?096.*[Ss]horten/);
+});
+
 test("stop pressed while the model is still being checked or reloaded stops the chat", async () => {
   let open;
   const gate = new Promise((r) => { open = r; });
