@@ -256,6 +256,16 @@ try {
   }
   results.push({ name: "home banner text stays clear of the panda", ok: !covered.length, errs: covered });
   await send("Emulation.clearDeviceMetricsOverride", {});
+  // While a dialog is open, Tab stays in it instead of walking the hidden page behind.
+  await evaluate(`[...document.querySelectorAll(".titlebar button")].find((x) => x.textContent.toLowerCase().includes("phone")).click(), true`);
+  await until(`!!document.querySelector("[role=dialog]")`, "the phone panel");
+  const outside = [];
+  for (let i = 0; i < 6; i++) {
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    const at = await evaluate(`(() => { const el = document.activeElement; return el === document.body || el.closest("[role=dialog]") ? "" : el.textContent.trim() || el.tagName; })()`);
+    if (at) outside.push(`Tab reached "${at.slice(0, 40)}" behind the dialog`);
+  }
+  results.push({ name: "keyboard focus stays in an open dialog", ok: !outside.length, errs: outside });
 } catch (e) {
   failed = true;
   results.push({ name: "run", ok: false, errs: [String(e && e.message || e)] });
