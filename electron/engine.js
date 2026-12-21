@@ -188,7 +188,7 @@ async function fitToContext(messages, m, maxTokens) {
     const sent = [...system, ...rest];
     const text = sent.map((x) => x.content).join("\n");
     if (Buffer.byteLength(text) + sent.length * 4 <= budget) break; // a token is a byte or more, so this fits uncounted
-    // compact() estimates tokens from the length; the server's own count says how far off that is for this text.
+    // totalTokens() estimates from the length; the server's own count says how far off that is for this text.
     const estimated = context.totalTokens(sent);
     const counted = (await context.countTokens(m.port, text)) ?? guessTokens(text);
     const room = (budget * estimated) / (counted + sent.length * 4);
@@ -196,11 +196,20 @@ async function fitToContext(messages, m, maxTokens) {
     // Leave out in steps of a quarter of the room: the first message sent then stays the same for
     // several turns, and the server can reuse what it has already read.
     const target = estimated - Math.ceil((estimated - room) / (room / 4)) * (room / 4);
-    // compact() never drops the first message, so there is always a system message in that place.
-    const kept = context.compact([system[0] || { role: "system", content: "" }, ...rest], target, { keepRecent: 1 }).messages.slice(1);
-    while (kept.length > 1 && kept[0].role === "assistant") kept.shift(); // an answer without its question
-    if (kept.length >= rest.length) break; // nothing more can go
-    rest = kept;
+    if (rest.length > 3) {
+      // Not with the engine's compact(): it keeps the first request for an agent, and the page says the oldest messages are gone.
+      let left = estimated;
+      do { left -= context.messageTokens(rest[0]); rest = rest.slice(1); }
+      while ((rest.length > 3 && left > target) || (rest.length > 1 && rest[0].role === "assistant")); // no answer without its question
+      continue;
+    }
+    if (rest[0].role === "assistant") { rest = rest.slice(1); continue; }
+    // The last question and answer alone are too long: they are shortened, never the new message.
+    const last = rest[rest.length - 1];
+    const cut = context.compact([system[0] || { role: "system", content: "" }, ...rest.slice(0, -1)],
+      target - context.messageTokens(last), { keepRecent: rest.length });
+    const fits = cut.changed && cut.used <= target - context.messageTokens(last);
+    rest = fits ? [...cut.messages.slice(1), last] : [last];
   }
   return { messages: [...system, ...rest], dropped: all.length - rest.length };
 }
