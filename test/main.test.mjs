@@ -122,15 +122,16 @@ test("chat streams deltas and resolves with the text and speed", async () => {
   assert.equal(r.tokPerSec, 12.3);
 });
 
-/** A llama-server that counts one token per 2 characters (4 per digit) and refuses a prompt longer than its context, as the real one does. */
-async function strictLlama(ctx) {
+/** A llama-server that counts one token per 2 characters (4 per digit, 2 per character that is not ASCII) and refuses a prompt longer than its context, as the real one does. */
+async function strictLlama(ctx, { canCount = true } = {}) {
   const asked = [];
-  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5);
+  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5 + (text.match(/[^\x00-\x7f]/g) || []).length * 1.5);
   const port = await listen(async (req, res) => {
     let raw = "";
     for await (const c of req) raw += c;
     if (req.url === "/health") return res.end('{"status":"ok"}');
     const body = JSON.parse(raw);
+    if (req.url === "/tokenize" && !canCount) return res.end('{"error":"Unexpected endpoint or method. (POST /tokenize)"}');
     if (req.url === "/tokenize") return res.end(JSON.stringify({ tokens: Array(tokens(body.content)).fill(1) }));
     asked.push(body.messages);
     const n = body.messages.reduce((a, m) => a + tokens(m.content) + 5, 0);
@@ -160,6 +161,7 @@ test("a chat longer than the model's context keeps answering: the oldest turns s
   assert.deepEqual(sent.slice(1), [...history, last].slice(-(sent.length - 1)), "what is sent is the newest part, unchanged");
   assert.equal(sent[1].role, "user", "whole turns are left out, so the first message is a question");
   assert.equal(r.use.ctx, 8192);
+  assert.equal(r.use.model, "fake:q4", "the page shows the figures only while this model is loaded");
   assert.equal(r.use.dropped, history.length + 2 - sent.length);
   assert.ok(r.use.tokens <= 4097, `no room left for a reply: ${r.use.tokens} of 8192`);
   assert.ok(r.use.tokens > 2048, `more was left out than needed: ${r.use.tokens}`);
@@ -188,6 +190,19 @@ test("a chat whose newest messages are the densest still fits after the older on
   assert.ok(asked.at(-1).length >= 2);
 });
 
+test("a long chat in Chinese or emoji fits too, also when the server cannot count tokens", async () => {
+  for (const canCount of [true, false]) {
+    for (const text of ["\u4f60\u597d", "\u{1f600}"]) {
+      const asked = await strictLlama(8192, { canCount });
+      // 5,000 characters: fewer than the context has tokens, and still about 10,000 tokens.
+      const messages = [...Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: text.repeat(250) })), { role: "user", content: text }];
+      const r = await eng.chat("cjk", { messages });
+      assert.equal(r.text, "ok");
+      assert.ok(r.use.dropped > 0 && asked.at(-1).length >= 3, `${asked.at(-1).length} of ${messages.length} messages sent`);
+    }
+  }
+});
+
 test("one message too long for the context says so in plain words", async () => {
   await strictLlama(4096);
   await assert.rejects(eng.chat("huge", { messages: [{ role: "user", content: "x".repeat(20000) }] }),
@@ -210,6 +225,12 @@ test("a chat that fails before its request is sent leaves nothing registered", a
   // The model check passes; the request body then fails to build (a BigInt cannot be sent as JSON).
   await assert.rejects(eng.chat("t3", { messages: [{ role: "user", content: 1n }] }));
   assert.equal(eng.chats.has("t3"), false);
+});
+
+test("a chat without any message is refused in plain words", async () => {
+  const asked = await strictLlama(4096);
+  await assert.rejects(eng.chat("empty", { messages: [] }), /no message to answer/);
+  assert.equal(asked.length, 0);
 });
 
 test("three model loads in a row run one at a time", async () => {

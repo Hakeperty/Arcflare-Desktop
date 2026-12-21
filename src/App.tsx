@@ -92,9 +92,11 @@ export function App() {
   const mac = platform() === "darwin";
   const loadingNow = progress && !["loaded", "failed"].includes(progress.stage);
 
+  const dialog = welcome || phoneOpen; // the page behind an open dialog takes no focus
+
   return (
     <div className="app">
-      <header className={`titlebar${mac ? " mac" : ""}`}>
+      <header className={`titlebar${mac ? " mac" : ""}`} inert={dialog}>
         <span className="brand">arc<b>flare</b></span>
         <span>{"//"} {view}</span>
         <span className="grow" />
@@ -111,7 +113,7 @@ export function App() {
         )}
       </header>
 
-      <div className="body">
+      <div className="body" inert={dialog}>
         <nav className="sidebar">
           {NAV.map((n) => (
             <div key={n.id}>

@@ -17,3 +17,7 @@ test("videoProblem allows a prompt, a picture, or both", () => {
   assert.equal(videoProblem(both, "", "/p.png"), null);
   assert.equal(videoProblem(only, "", "/p.png"), null);
 });
+
+test("a picture left over from another model does not stand in for the prompt", () => {
+  assert.equal(videoProblem(text, "", "/p.png"), "Describe the clip.");
+});
