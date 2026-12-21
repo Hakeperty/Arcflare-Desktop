@@ -187,11 +187,11 @@ async function fitToContext(messages, m, maxTokens) {
   while (m.ctx && rest.length > 1) {
     const sent = [...system, ...rest];
     const text = sent.map((x) => x.content).join("\n");
-    if (text.length + sent.length * 4 <= budget) break; // a token is a character or more, so this fits uncounted
+    if (Buffer.byteLength(text) + sent.length * 4 <= budget) break; // a token is a byte or more, so this fits uncounted
     // compact() estimates tokens from the length; the server's own count says how far off that is for this text.
     const estimated = context.totalTokens(sent);
-    const counted = await context.countTokens(m.port, text);
-    const room = counted ? (budget * estimated) / (counted + sent.length * 4) : budget;
+    const counted = (await context.countTokens(m.port, text)) ?? guessTokens(text);
+    const room = (budget * estimated) / (counted + sent.length * 4);
     if (estimated <= room) break;
     // Leave out in steps of a quarter of the room: the first message sent then stays the same for
     // several turns, and the server can reuse what it has already read.
@@ -203,6 +203,15 @@ async function fitToContext(messages, m, maxTokens) {
     rest = kept;
   }
   return { messages: [...system, ...rest], dropped: all.length - rest.length };
+}
+
+/**
+ * For a server that cannot count (LM Studio has no /tokenize). Chinese, Japanese and emoji can take two
+ * or more tokens a character, so what is not ASCII counts as a token for every 1.5 bytes.
+ */
+function guessTokens(text) {
+  const ascii = text.replace(/[^\x00-\x7f]/g, "").length;
+  return Math.ceil(ascii / 3.6 + (Buffer.byteLength(text) - ascii) / 1.5);
 }
 
 async function streamChat(requestId, { messages, temperature, maxTokens }) {

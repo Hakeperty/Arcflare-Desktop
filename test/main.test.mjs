@@ -122,15 +122,16 @@ test("chat streams deltas and resolves with the text and speed", async () => {
   assert.equal(r.tokPerSec, 12.3);
 });
 
-/** A llama-server that counts one token per 2 characters (4 per digit) and refuses a prompt longer than its context, as the real one does. */
-async function strictLlama(ctx) {
+/** A llama-server that counts one token per 2 characters (4 per digit, 2 per character that is not ASCII) and refuses a prompt longer than its context, as the real one does. */
+async function strictLlama(ctx, { canCount = true } = {}) {
   const asked = [];
-  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5);
+  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5 + (text.match(/[^\x00-\x7f]/g) || []).length * 1.5);
   const port = await listen(async (req, res) => {
     let raw = "";
     for await (const c of req) raw += c;
     if (req.url === "/health") return res.end('{"status":"ok"}');
     const body = JSON.parse(raw);
+    if (req.url === "/tokenize" && !canCount) return res.end('{"error":"Unexpected endpoint or method. (POST /tokenize)"}');
     if (req.url === "/tokenize") return res.end(JSON.stringify({ tokens: Array(tokens(body.content)).fill(1) }));
     asked.push(body.messages);
     const n = body.messages.reduce((a, m) => a + tokens(m.content) + 5, 0);
@@ -186,6 +187,19 @@ test("a chat whose newest messages are the densest still fits after the older on
   const r = await eng.chat("dense", { messages });
   assert.equal(r.text, "ok");
   assert.ok(asked.at(-1).length >= 2);
+});
+
+test("a long chat in Chinese or emoji fits too, also when the server cannot count tokens", async () => {
+  for (const canCount of [true, false]) {
+    for (const text of ["\u4f60\u597d", "\u{1f600}"]) {
+      const asked = await strictLlama(8192, { canCount });
+      // 5,000 characters: fewer than the context has tokens, and still about 10,000 tokens.
+      const messages = [...Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: text.repeat(250) })), { role: "user", content: text }];
+      const r = await eng.chat("cjk", { messages });
+      assert.equal(r.text, "ok");
+      assert.ok(r.use.dropped > 0 && asked.at(-1).length >= 3, `${asked.at(-1).length} of ${messages.length} messages sent`);
+    }
+  }
 });
 
 test("one message too long for the context says so in plain words", async () => {
