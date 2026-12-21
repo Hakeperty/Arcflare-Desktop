@@ -215,6 +215,7 @@ function guessTokens(text) {
 }
 
 async function streamChat(requestId, { messages, temperature, maxTokens }) {
+  if (!messages.length) throw new Error("there is no message to answer");
   const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
   // With an Arc chosen, its instructions go first and the chat's own system

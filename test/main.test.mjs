@@ -226,6 +226,12 @@ test("a chat that fails before its request is sent leaves nothing registered", a
   assert.equal(eng.chats.has("t3"), false);
 });
 
+test("a chat without any message is refused in plain words", async () => {
+  const asked = await strictLlama(4096);
+  await assert.rejects(eng.chat("empty", { messages: [] }), /no message to answer/);
+  assert.equal(asked.length, 0);
+});
+
 test("three model loads in a row run one at a time", async () => {
   const models = require("arcflare/lib/models");
   const serve = require("arcflare/lib/serve");
