@@ -197,7 +197,7 @@ export function Agent({ loaded, go }: { loaded: LoadedModel | null; go: (v: View
             )}
             <button className={`btn sm${session.auto ? " danger on" : ""}`} onClick={toggleAuto}
               title={session.auto ? "Commands run without asking" : "Every command asks first"}>
-              {session.auto ? "⚠ auto mode" : "asks first"}
+              {session.auto ? "auto mode" : "asks first"}
             </button>
             <button className="btn sm" onClick={() => agent.clear(session.sessionId).then(setSession).catch((e) => setErr((e as Error).message))} disabled={busy || session.items.length === 0}>clear</button>
           </>

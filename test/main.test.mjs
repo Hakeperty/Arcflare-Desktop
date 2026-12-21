@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,6 +122,78 @@ test("chat streams deltas and resolves with the text and speed", async () => {
   assert.equal(r.tokPerSec, 12.3);
 });
 
+/** A llama-server that counts one token per 2 characters (4 per digit) and refuses a prompt longer than its context, as the real one does. */
+async function strictLlama(ctx) {
+  const asked = [];
+  const tokens = (text) => Math.ceil(text.length / 2 + (text.match(/\d/g) || []).length * 3.5);
+  const port = await listen(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    if (req.url === "/health") return res.end('{"status":"ok"}');
+    const body = JSON.parse(raw);
+    if (req.url === "/tokenize") return res.end(JSON.stringify({ tokens: Array(tokens(body.content)).fill(1) }));
+    asked.push(body.messages);
+    const n = body.messages.reduce((a, m) => a + tokens(m.content) + 5, 0);
+    if (n > ctx) {
+      res.writeHead(400);
+      return res.end(JSON.stringify({ error: { code: 400, message: `request (${n} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: n, n_ctx: ctx } }));
+    }
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\n`);
+    if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: n, completion_tokens: 1 }, timings: { prompt_n: 3, predicted_n: 1 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+  eng.state.loaded = { id: "fake:q4", servedId: "fake", port, ctx, name: "fake" };
+  return asked;
+}
+const talk = (turns, size) => Array.from({ length: turns }, (_, i) => [
+  { role: "user", content: `q${i} `.padEnd(size, "x") }, { role: "assistant", content: `a${i} `.padEnd(size, "y") }]).flat();
+
+test("a chat longer than the model's context keeps answering: the oldest turns stay behind, the rest is sent", async () => {
+  const asked = await strictLlama(8192);
+  const system = { role: "system", content: "Be brief." };
+  const last = { role: "user", content: "and now?" };
+  const history = talk(40, 1000); // about 40,000 tokens
+  const r = await eng.chat("long", { messages: [system, ...history, last] });
+  assert.equal(r.text, "ok");
+  const sent = asked.at(-1);
+  assert.deepEqual(sent[0], system);
+  assert.deepEqual(sent.slice(1), [...history, last].slice(-(sent.length - 1)), "what is sent is the newest part, unchanged");
+  assert.equal(sent[1].role, "user", "whole turns are left out, so the first message is a question");
+  assert.equal(r.use.ctx, 8192);
+  assert.equal(r.use.dropped, history.length + 2 - sent.length);
+  assert.ok(r.use.tokens <= 4097, `no room left for a reply: ${r.use.tokens} of 8192`);
+  assert.ok(r.use.tokens > 2048, `more was left out than needed: ${r.use.tokens}`);
+  // The next message starts from the same turn, so the server can reuse what it has already read.
+  await eng.chat("long2", { messages: [system, ...history, last, { role: "assistant", content: "ok" }, last] });
+  assert.equal(asked.at(-1)[1].content, sent[1].content);
+});
+
+test("a chat that fits is sent whole, and one without a system prompt can drop its first message", async () => {
+  const asked = await strictLlama(8192);
+  const short = [...talk(2, 100), { role: "user", content: "hi" }];
+  const r = await eng.chat("short", { messages: short });
+  assert.deepEqual(asked.at(-1), short);
+  assert.equal(r.use.dropped, 0);
+  await eng.chat("nosys", { messages: [...talk(40, 1000), { role: "user", content: "hi" }] });
+  assert.equal(asked.at(-1)[0].role, "user");
+  assert.ok(!asked.at(-1)[0].content.startsWith("q0 "));
+});
+
+test("a chat whose newest messages are the densest still fits after the older ones are left out", async () => {
+  const asked = await strictLlama(8192);
+  // The stand-in reads a digit as 4 tokens: the newest turns cost 8 times what the older ones do.
+  const messages = [...talk(30, 1000), ...talk(6, 1000).map((m) => ({ ...m, content: "7".repeat(1000) })), { role: "user", content: "hi" }];
+  const r = await eng.chat("dense", { messages });
+  assert.equal(r.text, "ok");
+  assert.ok(asked.at(-1).length >= 2);
+});
+
+test("one message too long for the context says so in plain words", async () => {
+  await strictLlama(4096);
+  await assert.rejects(eng.chat("huge", { messages: [{ role: "user", content: "x".repeat(20000) }] }),
+    /10,?005 tokens.*4,?096.*[Ss]horten/);
+});
+
 test("stop pressed while the model is still being checked or reloaded stops the chat", async () => {
   let open;
   const gate = new Promise((r) => { open = r; });
@@ -131,6 +203,13 @@ test("stop pressed while the model is still being checked or reloaded stops the 
   eng.stopChat("t2");
   open();
   await assert.rejects(p, /stopped/);
+});
+
+test("a chat that fails before its request is sent leaves nothing registered", async () => {
+  await fakeLlama();
+  // The model check passes; the request body then fails to build (a BigInt cannot be sent as JSON).
+  await assert.rejects(eng.chat("t3", { messages: [{ role: "user", content: 1n }] }));
+  assert.equal(eng.chats.has("t3"), false);
 });
 
 test("three model loads in a row run one at a time", async () => {
@@ -209,6 +288,25 @@ test("a phone turn that fails outside the chat does not block the turns after it
     remote.say("two");
     await until(() => remote.status().history.some((h) => h.role === "assistant" && h.content === "ok"), "the second turn");
   } finally { console.error = err; }
+});
+
+test("the phone chat uses the model's whole context, not a fixed 40 messages", async () => {
+  const asked = await strictLlama(65536);
+  const remote = require("../electron/remote.js")(eng);
+  for (let i = 0; i < 25; i++) remote.say(`message ${i}`);
+  await until(() => asked.length === 25 && !remote.status().busy, "25 turns");
+  const sent = asked.at(-1);
+  assert.equal(sent[0].role, "system");
+  assert.equal(sent[1].content, "message 0", "everything fits, so everything is sent");
+  assert.equal(remote.status().history.length, 50);
+  await strictLlama(4096); // a smaller model is loaded: the same conversation still gets an answer
+  remote.say("x".repeat(3000));
+  remote.say("still there?");
+  await until(() => remote.status().history.length === 54 && !remote.status().busy, "the last two turns");
+  assert.equal(remote.status().history.at(-1).content, "ok");
+  const { use } = remote.status().history.at(-1); // what the line under the chat shows
+  assert.equal(use.ctx, 4096);
+  assert.ok(use.tokens > 0 && use.dropped > 0, JSON.stringify(use));
 });
 
 async function fakeRelay() {
@@ -322,6 +420,29 @@ test("a ComfyUI workflow that finishes without an image fails instead of waiting
   await assert.rejects(image.comfyRun(`http://127.0.0.1:${port}`, wf, { prompt: "x" }, join(tmp, "out2.png")), /without saving an image/);
 });
 
+test("cancelling a ComfyUI image stops it in ComfyUI, and never interrupts another prompt", async () => {
+  for (const running of ["p3", "p9"]) {
+    const calls = [];
+    const ac = new AbortController();
+    const port = await listen((req, res) => {
+      const chunks = [];
+      req.on("data", (d) => chunks.push(d));
+      req.on("end", () => {
+        calls.push(`${req.method} ${req.url} ${Buffer.concat(chunks).toString()}`);
+        if (req.url === "/prompt") { res.end('{"prompt_id":"p3"}'); setTimeout(() => ac.abort(), 200); }
+        else if (req.method === "GET" && req.url === "/queue") res.end(JSON.stringify({ queue_running: [[0, running, {}, {}, []]], queue_pending: [] }));
+        else res.end("{}"); // still running: no history entry yet
+      });
+    });
+    const wf = join(tmp, "wf3.json");
+    writeFileSync(wf, JSON.stringify({ 6: { inputs: { text: "{{prompt}}" } } }));
+    await assert.rejects(image.comfyRun(`http://127.0.0.1:${port}`, wf, { prompt: "x" }, join(tmp, "out3.png"), { signal: ac.signal }), /cancelled/);
+    assert.ok(calls.includes('POST /queue {"delete":["p3"]}'), calls.join(" | "));
+    // Interrupt only when our prompt is the one running: an older ComfyUI stops whatever runs.
+    assert.strictEqual(calls.some((c) => c.startsWith("POST /interrupt")), running === "p3", calls.join(" | "));
+  }
+});
+
 // ------------------------------------------------------------- gen setup ----
 
 test("studio setup refuses a model or torch value that would be read as another CLI flag", () => {
@@ -343,4 +464,188 @@ test("the first-run screen's GPU lookup does not hold up the main process", asyn
   assert.equal(ticked, true);
   assert.equal(typeof st.gpu.vendor, "string");
   assert.equal(st.build.folder, require("../electron/setup.js").suggestBuild(st.gpu.vendor).folder);
+});
+
+test("the first-run screen names the release file that exists for each machine", () => {
+  const { suggestBuild } = require("../electron/setup.js");
+  assert.match(suggestBuild("apple", "darwin", "arm64").file, /macos-arm64\.tar\.gz$/);
+  assert.match(suggestBuild("apple", "darwin", "x64").why, /Intel Mac/);
+  assert.doesNotMatch(suggestBuild("apple", "darwin", "x64").file, /arm64/);
+  assert.match(suggestBuild("nvidia", "linux", "x64").file, /ubuntu-cuda-12\.8 or 13\.5-x64\.tar\.gz.*cudart/);
+  assert.equal(suggestBuild("nvidia", "linux", "arm64").backend, "cuda");
+  assert.match(suggestBuild("amd", "win32", "arm64").file, /win-vulkan-arm64\.zip$/);
+  assert.match(suggestBuild("amd", "linux", "x64").file, /ubuntu-vulkan-x64\.tar\.gz$/);
+});
+
+// ----------------------------------------------------------------- files ----
+
+test("an exported file is binary, named plainly and written inside the folder", () => {
+  const { safeName, writeExport } = require("../electron/files.js");
+  assert.equal(safeName(".."), "export.bin");
+  assert.equal(safeName("."), "export.bin");
+  assert.equal(safeName("../../x y.glb"), "x_y.glb");
+  const dir = join(tmp, "exports");
+  mkdirSync(dir);
+  const out = writeExport(dir, "m.glb", new Uint8Array([1, 2, 3]).buffer);
+  assert.equal(out, join(dir, "m.glb"));
+  assert.deepEqual([...readFileSync(out)], [1, 2, 3]);
+  // A view is written at its own offset, not the whole backing buffer.
+  assert.deepEqual([...readFileSync(writeExport(dir, "v.glb", new Uint8Array([9, 8, 7, 6]).subarray(1, 3)))], [8, 7]);
+  assert.throws(() => writeExport(dir, "t.glb", "text"), /binary/);
+  assert.throws(() => writeExport(dir, "o.glb", { length: 3 }), /binary/);
+  assert.throws(() => writeExport(dir, "n.glb", undefined), /binary/);
+});
+
+test("only a .glb mesh can be written from the page, so no program can be planted", () => {
+  const { writeExport } = require("../electron/files.js");
+  const dir = join(tmp, "exports2");
+  mkdirSync(dir);
+  for (const name of ["llama-server.exe", "run.bat", "x.glb.exe", "..", "noext"]) {
+    assert.throws(() => writeExport(dir, name, new Uint8Array([1]).buffer), /only \.glb/, name);
+  }
+  assert.equal(writeExport(dir, "Edited.GLB", new Uint8Array([1]).buffer), join(dir, "Edited.GLB"));
+});
+
+// ---------------------------------------------------------------- remote ----
+
+test("turning phone control off drops the phone messages still waiting for the model", async () => {
+  const { EventEmitter } = await import("node:events");
+  const rc = require("arcflare/lib/rc");
+  const RealSession = rc.RemoteSession;
+  const inbox = [];
+  let wake = null;
+  rc.RemoteSession = class {
+    constructor() { this.active = false; this.connected = false; this.clients = 0; }
+    async open() { this.active = true; this.connected = true; }
+    async close() { this.active = false; if (wake) wake({ text: "" }); }
+    emit() {}
+    nextMessage() { return inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => { wake = r; }); }
+    consumed() {}
+  };
+  after(() => { rc.RemoteSession = RealSession; });
+  const asked = [];
+  let release = null;
+  const fake = {
+    bus: new EventEmitter(),
+    state: { loaded: null },
+    chat: (_id, { messages }) => { asked.push(messages[messages.length - 1].content); return new Promise((r) => { release = r; }); },
+    stopChat: () => release && release({ text: "stopped" }),
+  };
+  const remote = require("../electron/remote.js")(fake);
+  await remote.start();
+  inbox.push({ text: "one" }, { text: "two" }, { text: "three" });
+  wake({ text: "zero" });
+  await until(() => asked.length === 1, "the first phone message to reach the model");
+  await remote.stop();
+  await sleep(50);
+  assert.deepEqual(asked, ["zero"], "messages queued before Stop must not run");
+});
+
+test("finished jobs are not kept forever, running ones always are", async () => {
+  const running = eng.studioJob("image", "keeps running", ({ signal }) => new Promise((_, rej) => signal.addEventListener("abort", () => rej(new Error("x")))), 0);
+  for (let i = 0; i < 150; i++) eng.studioJob("image", "quick", async () => ({}), 0);
+  await until(() => eng.jobs().filter((j) => j.state === "done").length >= 100, "the quick jobs");
+  await sleep(50);
+  eng.studioJob("image", "one more", async () => ({}), 0);
+  assert.ok(eng.jobs().length <= 102, `kept ${eng.jobs().length} jobs`);
+  assert.ok(jobState(running.id), "a running job is never dropped");
+  eng.cancelJob(running.id);
+});
+
+test("a settings patch with a profile or GPU choice the app does not have is refused", () => {
+  const { applyPatch } = require("../electron/settings.js");
+  const profiles = { lean: {}, balanced: {}, max: {} };
+  assert.deepEqual(applyPatch({}, { memoryProfile: "max", studioVram: "keep", web: false, bogus: 1 }, profiles), { memoryProfile: "max", studioVram: "keep", web: false });
+  assert.throws(() => applyPatch({}, { memoryProfile: "huge" }, profiles), /memoryProfile must be one of/);
+  assert.throws(() => applyPatch({}, { studioVram: "always" }, profiles), /studioVram must be one of/);
+  assert.deepEqual(applyPatch({ memoryProfile: "odd" }, { memoryProfile: "odd" }, profiles), { memoryProfile: "odd" });
+  assert.throws(() => applyPatch({}, "text", profiles), /must be an object/);
+  assert.throws(() => applyPatch({}, ["a"], profiles), /must be an object/);
+});
+
+// ------------------------------------------------------------------ video ----
+test("video refuses a model that is not a video model before starting a job", () => {
+  assert.throws(() => eng.video({ model: "--bogus", prompt: "x" }), /no video model/);
+  const notVideo = eng.genStatus().find((m) => m.kind !== "video").id;
+  assert.throws(() => eng.video({ model: notVideo, prompt: "x" }), /no video model/);
+});
+
+// gen video arrived in the engine with ArcFlare-Code fb49091; CI checks out the engine's default branch.
+const engineHasVideo = eng.genStatus().some((m) => m.kind === "video");
+test("genStatus lists the video models with their licence line", { skip: !engineHasVideo && "this engine has no gen video yet" }, () => {
+  const cog = eng.genStatus().find((m) => m.id === "cogvideox-5b");
+  assert.equal(cog.kind, "video");
+  assert.match(cog.licenseWarning, /registration/);
+});
+
+test("two studio jobs started in the same second get different output files", () => {
+  const { stampPath } = require("../electron/files.js");
+  const now = new Date("2026-12-16T10:00:00.500Z");
+  const a = stampPath(tmp, "video", "mp4", now);
+  const b = stampPath(tmp, "video", "mp4", now);
+  assert.notEqual(a, b);
+  assert.match(a, /video-2026-12-16T10-00-00\.mp4$/);
+  assert.match(b, /video-2026-12-16T10-00-00-2\.mp4$/);
+  writeFileSync(join(tmp, "image-2026-12-16T10-00-00.png"), "x"); // already on disk from an earlier run
+  assert.match(stampPath(tmp, "image", "png", now), /-2\.png$/);
+});
+
+test("an image seed too large to be exact is refused before it reaches the engine", () => {
+  assert.doesNotThrow(() => image.checkSeed(undefined));
+  assert.doesNotThrow(() => image.checkSeed(0));
+  assert.doesNotThrow(() => image.checkSeed(123456789));
+  // Number("99999999999999999999") is 1e+20, which sd.cpp cannot read as a seed.
+  for (const bad of [Number("99999999999999999999"), -1, 1.5, NaN, "7"]) assert.throws(() => image.checkSeed(bad), /seed/);
+});
+
+test("a second set-up of the same model joins the running one instead of starting another", async () => {
+  const a = eng.genSetup("triposr");
+  const b = eng.genSetup("triposr");
+  assert.equal(b.id, a.id);
+  assert.equal(eng.jobs().filter((j) => j.kind === "setup").length, 1);
+  eng.cancelJob(a.id);
+  await until(() => jobState(a.id).state === "cancelled", "the set-up to stop");
+  const c = eng.genSetup("triposr"); // a finished set-up does not block a new one
+  assert.notEqual(c.id, a.id);
+  eng.cancelJob(c.id);
+});
+
+test("the same download started twice joins the running one, and the hub shares the Studio's set-up check", async () => {
+  process.env.ARCFLARE_HUB = "http://127.0.0.1:1"; // offline: the catalogue bundled with the engine
+  try {
+    const a = await eng.hubInstall("gemma3-270m");
+    const b = await eng.hubInstall("gemma3-270m");
+    const studio = eng.genSetup("triposr");
+    const hub = await eng.hubInstall("triposr");
+    for (const j of [a, b, studio, hub]) eng.cancelJob(j.id);
+    assert.equal(b.id, a.id);
+    assert.equal(hub.id, studio.id);
+    assert.notEqual((await eng.hubInstall("gemma3-270m")).id, a.id, "a stopped download can be started again");
+  } finally {
+    delete process.env.ARCFLARE_HUB;
+    for (const j of eng.jobs()) eng.cancelJob(j.id);
+  }
+});
+
+test("cancelling a CLI job also stops the programs it started, such as pip", { skip: process.platform === "win32" && "taskkill is checked by hand on Windows" }, async () => {
+  // Loaded into the job's arcflare process: it starts a child, as the CLI does with pip, notes its pid and stays up.
+  const pidFile = join(tmp, "grandchild.pid");
+  const preload = join(tmp, "start-grandchild.cjs");
+  // The child must not inherit the preload, or every child would start another.
+  writeFileSync(preload, `delete process.env.NODE_OPTIONS; const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); process.exit = () => {}; setTimeout(() => {}, 60000);`);
+  const before = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `--require ${preload}`;
+  let job;
+  try { job = eng.cliJob("setup", "stand-in set-up", ["--version"], {}); } finally {
+    if (before === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before;
+  }
+  let grandchild = 0;
+  // Starting node with the preload can take seconds on a busy machine, longer than until() waits.
+  for (let i = 0; i < 300 && !grandchild; i++) { try { grandchild = Number(readFileSync(pidFile, "utf8")); } catch { await sleep(50); } }
+  assert.ok(grandchild > 0, "the job's process did not start its child within 15 s");
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  assert.ok(alive(grandchild));
+  eng.cancelJob(job.id);
+  await until(() => !alive(grandchild), "the grandchild to stop");
 });

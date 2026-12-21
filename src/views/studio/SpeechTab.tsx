@@ -9,7 +9,7 @@ const LANGS = ["", "en", "zh", "ja", "ko", "de", "fr", "es", "it", "pt", "ru"];
 export function SpeechTab() {
   const [models, setModels] = useState<GenModel[]>([]);
   const [modelId, setModelId] = useState("");
-  const [text, setText] = useState("Hello! This voice was made on my own computer, with nothing sent to the cloud.");
+  const [text, setText] = useState("Hello. This voice was made on my own computer, with nothing sent to the cloud.");
   const [voice, setVoice] = useState("");
   const [lang, setLang] = useState("");
   const [instruct, setInstruct] = useState("");
@@ -18,6 +18,7 @@ export function SpeechTab() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [recent, setRecent] = useState<StudioFile[]>([]);
   const job = useJob(jobId);
   const setupJob = useJob(setupId);
@@ -41,7 +42,9 @@ export function SpeechTab() {
   }
 
   async function run() {
+    if (starting) return;
     setErr("");
+    setStarting(true);
     try {
       const j = await api.tts({
         model: modelId, text, voice: voice || undefined, lang: lang || undefined,
@@ -50,22 +53,23 @@ export function SpeechTab() {
       });
       setJobId(j.id);
     } catch (e) { setErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
-  const running = job?.state === "running";
+  const running = starting || job?.state === "running";
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 360px", flex: 1, minHeight: 0 }}>
       <div style={{ overflowY: "auto", padding: 18 }} className="col">
         <Field label="model">
           <select className="select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-            {models.map((x) => <option key={x.id} value={x.id}>{x.label} · {x.params} · ~{x.vram} GB{x.installed ? "" : " · not installed"}</option>)}
+            {models.map((x) => <option key={x.id} value={x.id}>{x.label}{x.installed ? "" : " (not installed)"} · {x.params} · ~{x.vram} GB</option>)}
           </select>
         </Field>
         {m && <div className="dim" style={{ fontSize: 13 }}>{m.note}</div>}
         {m && !m.installed && (
           <div className="panel" style={{ padding: 12, borderColor: "var(--accent)" }}>
-            <div style={{ marginBottom: 8 }}>{m.label} isn't set up yet. Setup makes it its own Python environment and installs its packages (a few GB).</div>
-            <div className="row">
+            <div style={{ fontSize: 13, marginBottom: 10 }}>{m.label} isn't set up yet. Setup makes it its own Python environment and installs its packages (a few GB).</div>
+            <div className="row wrap">
               <button className="btn primary sm" onClick={() => setUp("cuda")}>set up (NVIDIA)</button>
               <button className="btn sm" onClick={() => setUp("cpu")}>set up (CPU / Mac)</button>
             </div>

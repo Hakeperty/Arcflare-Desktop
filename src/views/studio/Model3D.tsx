@@ -26,6 +26,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const parts = useRef<Part[]>([]);
+  const meshGen = useRef(0); // counts meshes loaded, so a plan can tell it was made for an older one
   const [meshPath, setMeshPath] = useState<string | null>(null);
   const [meshStats, setMeshStats] = useState<{ faces: number; verts: number } | null>(null);
   const [wire, setWire] = useState(false);
@@ -47,6 +48,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
       const root = await v.load(fileUrl(path, Date.now()));
       if (!root) return;   // a newer open, or the viewer closing, came first
       parts.current = prepareParts(root);
+      meshGen.current++;
       refreshColours(parts.current, showSel);
       setMeshPath(path);
       setMeshStats(stats(parts.current));
@@ -75,6 +77,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
   const [recentImages, setRecentImages] = useState<StudioFile[]>([]);
   const [recentMeshes, setRecentMeshes] = useState<StudioFile[]>([]);
   const [genErr, setGenErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [imgJobId, setImgJobId] = useState<string | null>(null);
   const [meshJobId, setMeshJobId] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
@@ -116,13 +119,16 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
 
   async function startMesh(img?: string) {
     setGenErr("");
+    setStarting(true);
     try {
       const j = await api.gen3d({ model: modelId, image: img, steps, octree, texture: texture && !!model?.texture });
       setMeshJobId(j.id);
     } catch (e) { setGenErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
   async function generate() {
+    if (starting) return;
     setGenErr("");
     if (source === "image") {
       if (!image) { setGenErr("choose an image first"); return; }
@@ -131,6 +137,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     // Text: draw it first when an image model exists — a picture you can see
     // before meshing — otherwise Hunyuan's own text-to-image path.
     if (imgModels?.sd && imgModel) {
+      setStarting(true);
       try {
         const j = await api.generateImage({
           backend: "sdcpp", model: imgModel, width: 512, height: 512, steps: 20,
@@ -139,9 +146,12 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
         });
         setImgJobId(j.id);
       } catch (e) { setGenErr((e as Error).message); }
+      finally { setStarting(false); }
     } else if (model?.text) {
+      setStarting(true);
       try { const j = await api.gen3d({ model: modelId, prompt, steps, octree }); setMeshJobId(j.id); }
       catch (e) { setGenErr((e as Error).message); }
+      finally { setStarting(false); }
     } else {
       setGenErr("text → 3D needs an image model (Image tab) or a hunyuan3d-2 model");
     }
@@ -239,6 +249,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     const text = instruction.trim();
     if (!text || !parts.current.length) return;
     setPlanning(true);
+    const forMesh = meshGen.current;
     let ops: Op[] = [];
     let via = "keyword parser";
     try {
@@ -251,6 +262,10 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     } catch { /* fall through to the parser */ }
     if (!ops.length) ops = parseInstruction(text);
     setPlanning(false);
+    if (forMesh !== meshGen.current) {
+      setLog((l) => ["another model was opened while this was planned, so the edit was not applied", ...l].slice(0, 30));
+      return;
+    }
     if (!ops.length) {
       setLog((l) => [`didn't understand "${text}" — try bigger, smaller, taller, smooth, flatten, up, paint red, remove`, ...l].slice(0, 30));
       return;
@@ -296,10 +311,10 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
     }
   }
 
-  const running = imgJob?.state === "running" || meshJob?.state === "running";
+  const running = starting || imgJob?.state === "running" || meshJob?.state === "running";
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "300px 1fr 300px", flex: 1, minHeight: 0 }}>
+    <div className="m3d">
       {/* ------------------------------------------------------- generate */}
       <div style={{ borderRight: "1px solid var(--border)", overflowY: "auto", padding: 12 }} className="col">
         <div className="label"><span className="a">[ gen ]</span> // make a model</div>
@@ -309,11 +324,11 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
           </select>
         </Field>
         {model && !model.installed && (
-          <div className="panel" style={{ padding: 10, borderColor: "var(--accent)" }}>
-            <div style={{ fontSize: 13, marginBottom: 8 }}>Not set up yet. Setup installs its code and packages.</div>
+          <div className="panel" style={{ padding: 12, borderColor: "var(--accent)" }}>
+            <div style={{ fontSize: 13, marginBottom: 10 }}>Not set up yet. Setup installs its code and packages.</div>
             <div className="row wrap">
               <button className="btn primary sm" onClick={() => setUp("cuda")}>set up (NVIDIA)</button>
-              <button className="btn sm" onClick={() => setUp("cpu")}>CPU / Mac</button>
+              <button className="btn sm" onClick={() => setUp("cpu")}>set up (CPU / Mac)</button>
             </div>
             {setupJob && <div style={{ marginTop: 8 }}><JobStatus job={setupJob} /></div>}
           </div>
@@ -376,10 +391,10 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
       </div>
 
       {/* --------------------------------------------------------- viewer */}
-      <div style={{ position: "relative", minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <div className="m3d-view" style={{ position: "relative", minWidth: 0, display: "flex", flexDirection: "column" }}>
         <div className="row" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border)", gap: 6 }}>
-          <button className={`btn sm${tool === "select" ? " on" : ""}`} onClick={() => setTool("select")} title="S">select</button>
-          <button className={`btn sm${tool === "orbit" ? " on" : ""}`} onClick={() => setTool("orbit")} title="S">orbit</button>
+          <button className={`btn sm${tool === "select" ? " on" : ""}`} onClick={() => setTool("select")} title="S (toggles select / orbit)">select</button>
+          <button className={`btn sm${tool === "orbit" ? " on" : ""}`} onClick={() => setTool("orbit")} title="S (toggles select / orbit)">orbit</button>
           <span className="dim mono truncate grow" style={{ fontSize: 11 }}>{tool === "select" ? "drag paints · shift adds · alt removes" : "drag to orbit · right-drag pans"}</span>
           <button className={`btn sm${wire ? " on" : ""}`} onClick={() => { setWire(!wire); viewer.current?.setWireframe(!wire); }}>wire</button>
           <button className="btn sm" onClick={() => viewer.current?.frame()} title="F">frame</button>
@@ -392,7 +407,7 @@ export function Model3DTab({ openMesh, inputImage, loaded, active }: Props) {
           onContextMenu={(e) => e.preventDefault()} />
         {!meshPath && (
           <div style={{ position: "absolute", inset: "40px 0 0 0", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-            <div className="empty col" style={{ background: "var(--bg)", alignItems: "center", gap: 10, padding: "20px 28px" }}>
+            <div className="empty col" style={{ background: "var(--bg)", alignItems: "center", gap: 10, padding: "16px 20px", maxWidth: "min(360px, calc(100% - 24px))", boxSizing: "border-box" }}>
               <Mascot mood="search" size={76} className="center" />
               <div><b style={{ color: "var(--fg)" }}>No model on the table yet</b></div>
               <div>Make one from a photo or a sentence on the left, or open a .glb you already have.</div>

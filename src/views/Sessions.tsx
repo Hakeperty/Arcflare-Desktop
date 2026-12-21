@@ -3,10 +3,11 @@
 // the others show their saved conversation read-only. All text is shown as
 // text (Markdown component), never as HTML.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sessions, type SessionSummary, type SessionTranscript } from "../lib/api";
 import { Markdown } from "../ui/md";
 import { baseName } from "../lib/path";
+import { tickets } from "../lib/order";
 
 const WHERE = { app: "app", cli: "command line", phone: "phone" } as const;
 
@@ -15,12 +16,15 @@ export function Sessions({ onOpenApp }: { onOpenApp: (folder: string) => void })
   const [view, setView] = useState<SessionTranscript | null>(null);
   const [err, setErr] = useState("");
 
+  const ticket = useRef(tickets()).current;
+
   useEffect(() => { sessions.list().then(setRows).catch((e) => setErr((e as Error).message)); }, []);
 
   function open(r: SessionSummary) {
     setErr("");
+    const current = ticket(); // a slower earlier click must not replace the session opened last
     if (r.source === "app") return onOpenApp(r.folder);
-    sessions.read(r.source, r.id).then(setView).catch((e) => setErr((e as Error).message));
+    sessions.read(r.source, r.id).then((v) => { if (current()) setView(v); }).catch((e) => { if (current()) setErr((e as Error).message); });
   }
 
   if (view) {

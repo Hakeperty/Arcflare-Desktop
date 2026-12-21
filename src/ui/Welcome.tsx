@@ -79,7 +79,7 @@ export function Welcome({ info, onRefresh, onClose, go }: {
         <section className="welcome-main">
           {step === "machine" && <MachineStep info={info} st={st} onNext={next} />}
           {step === "engine" && <EngineStep info={info} st={st} onRefresh={onRefresh} onNext={next} />}
-          {step === "model" && <ModelStep info={info} onNext={next} />}
+          {step === "model" && <ModelStep info={info} onNext={next} onBack={() => setStep("engine")} />}
           {step === "hello" && <HelloStep info={info} onFinish={finish} />}
           {step !== "hello" && (
             <div className="welcome-skip">
@@ -232,7 +232,7 @@ function EngineStep({ info, st, onRefresh, onNext }: { info: SystemInfo | null; 
 
 function platformExe() { return window.arc.platform === "win32" ? ".exe" : ""; }
 
-function ModelStep({ info, onNext }: { info: SystemInfo | null; onNext: () => void }) {
+function ModelStep({ info, onNext, onBack }: { info: SystemInfo | null; onNext: () => void; onBack: () => void }) {
   const [local, setLocal] = useState<LocalModel[] | null>(null);
   const [hub, setHub] = useState<{ freeGb: number | null; models: HubModel[] } | null>(null);
   const [err, setErr] = useState("");
@@ -282,8 +282,9 @@ function ModelStep({ info, onNext }: { info: SystemInfo | null; onNext: () => vo
     return (
       <>
         <StepHead n="03" label="a first model" title="Set up the engine first.">
-          Models need <Term k="llamacpp" /> to run. Go back one step, then come back here.
+          Models need <Term k="llamacpp" /> to run.
         </StepHead>
+        <div className="row" style={{ gap: 8 }}><button className="btn primary" onClick={onBack}>← set up the engine</button></div>
       </>
     );
   }

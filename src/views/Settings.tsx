@@ -14,7 +14,8 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
   useEffect(() => { api.settings().then(setS).catch((e) => setErr(e.message)); }, []);
   if (!s) return <div className="page muted">{err || "…"}</div>;
 
-  const set = <K extends keyof S>(k: K, v: S[K]) => { setS({ ...s, [k]: v }); setSaved(false); };
+  // Functional update: browse resolves after later edits, so it must not use the state it was clicked with.
+  const set = <K extends keyof S>(k: K, v: S[K]) => { setS((cur) => cur && { ...cur, [k]: v }); setSaved(false); };
   const pick = async (k: keyof S, directory = false) => {
     const p = await api.pickFile({ directory });
     if (p) set(k, p as never);
@@ -27,7 +28,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
   return (
     <div className="page">
      <div style={{ maxWidth: 820 }}>
-      <ViewHead index="08" label="settings" title="Settings" right={<button className="btn sm" onClick={openSetup}>run setup again</button>}>
+      <ViewHead index="09" label="settings" title="Settings" right={<button className="btn sm" onClick={openSetup}>run setup again</button>}>
         Shared with the <code className="md-code">arcflare</code> command line: change it in either place.
       </ViewHead>
 
@@ -35,7 +36,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
         <div className="col">
           <Field label="llama-server">
             <div className="row">
-              <input className="input" value={s.llamaServer} placeholder={info?.llamaServer || "found automatically"} onChange={(e) => set("llamaServer", e.target.value)} />
+              <input className="input" value={s.llamaServer} placeholder={info?.llamaServer || "not found: browse to llama-server"} onChange={(e) => set("llamaServer", e.target.value)} />
               <button className="btn sm" onClick={() => pick("llamaServer")}>browse</button>
             </div>
           </Field>
@@ -58,8 +59,8 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
         <div className="col">
           <Field label="gpu memory between chat and studio">
             <select className="select" value={s.studioVram} onChange={(e) => set("studioVram", e.target.value as S["studioVram"])}>
-              <option value="auto">auto · a studio job that won't fit unloads the chat model; chat reloads it when you need it</option>
-              <option value="keep">keep · never unload the chat model (jobs may run out of memory)</option>
+              <option value="auto">auto · unload the chat model when a studio job needs the room</option>
+              <option value="keep">keep · never unload it (jobs may run out of memory)</option>
             </select>
           </Field>
           <Field label="python for 3D and speech (optional)">
@@ -70,7 +71,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
           </Field>
           <Field label="stable-diffusion.cpp (sd / sd-cli)">
             <div className="row">
-              <input className="input" value={s.sdcpp} placeholder="found automatically" onChange={(e) => set("sdcpp", e.target.value)} />
+              <input className="input" value={s.sdcpp} placeholder="searched for automatically: browse if image jobs can't find it" onChange={(e) => set("sdcpp", e.target.value)} />
               <button className="btn sm" onClick={() => pick("sdcpp")}>browse</button>
             </div>
           </Field>
@@ -81,7 +82,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
             </div>
           </Field>
           <Field label="comfyui address">
-            <input className="input" value={s.comfyUrl} onChange={(e) => set("comfyUrl", e.target.value)} />
+            <input className="input" aria-label="ComfyUI address" value={s.comfyUrl} onChange={(e) => set("comfyUrl", e.target.value)} />
           </Field>
         </div>
       </Panel>

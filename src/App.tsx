@@ -135,7 +135,7 @@ export function App() {
           {/* Chat stays mounted: a reply that is still streaming keeps arriving
               (and can still be stopped) while another screen is open. */}
           <div style={{ display: view === "chat" ? "contents" : "none" }}>
-            <Chat active={view === "chat"} loaded={loaded} progress={progress} go={setView} remote={remote} phoneChat={phoneChat} openPhone={() => setPhoneOpen(true)} />
+            <Chat active={view === "chat"} loaded={loaded} progress={progress} go={setView} remote={remote} phoneChat={phoneChat} openPhone={() => setPhoneOpen(true)} info={info} openSetup={() => setWelcome(true)} />
           </div>
           {view === "agent" && <Agent loaded={loaded} go={setView} />}
           {view === "studio" && <Studio loaded={loaded} />}
@@ -187,8 +187,10 @@ export function progressText(p: ModelProgress): string {
     case "server-starting": return `starting llama-server… ${Math.round((p.ms || 0) / 1000)}s`;
     case "server-ready": return "server ready";
     case "loading": return `loading at ${Math.round((p.ctx || 0) / 1024)}K context…`;
-    case "retry": return p.reason === "batch" ? "did not fit — smaller batch, same context" : `did not fit — retrying at ${Math.round((p.ctx || 0) / 1024)}K`;
-    case "loaded": return "loaded";
+    case "retry":
+      if (p.reason === "offload") return "too big for the GPU — putting part of the model on the CPU";
+      return p.reason === "batch" ? "did not fit — smaller batch, same context" : `did not fit — retrying at ${Math.round((p.ctx || 0) / 1024)}K`;
+    case "loaded": return p.offloaded ? "loaded — part of the model runs on the CPU, so replies are slower" : "loaded";
     case "failed": return `failed: ${p.error}`;
   }
 }

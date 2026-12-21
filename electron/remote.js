@@ -17,11 +17,11 @@ const serve = require("arcflare/lib/serve");
 
 const SYSTEM = "You are a helpful assistant running locally on the user's own computer. "
   + "The user is writing from their phone, so keep answers clear and reasonably short.";
-const MAX_HISTORY = 40; // messages kept for context; older ones fall off
+const MAX_HISTORY = 500; // messages kept in memory and shown; eng.chat sends as many of them as the model's context holds
 
 module.exports = function createRemote(eng) {
   let session = null;
-  let history = [];           // { role, content, from? }
+  let history = [];           // { role, content, from?, use? }
   let queue = Promise.resolve();
   let busyId = null;
   let lastNote = "";
@@ -44,7 +44,7 @@ module.exports = function createRemote(eng) {
       qrSvg: qr.toSvg(qr.encode(link), { quiet: 3 }),
       note: lastNote,
       busy: !!busyId,
-      history: history.map(({ role, content, from }) => ({ role, content, from })),
+      history: history.map(({ role, content, from, use }) => ({ role, content, from, use })),
     };
   }
 
@@ -62,7 +62,10 @@ module.exports = function createRemote(eng) {
 
   /** One turn, from the phone or from the Phone conversation on the desktop. */
   function turn(text, from) {
+    const gen = generation;
     queue = queue.then(async () => {
+      // Remote control was switched off while this phone message waited: it is not run.
+      if (from === "phone" && gen !== generation) return;
       const live = session && session.active ? session : null;
       const requestId = "rc-" + Math.random().toString(36).slice(2, 10);
       history.push({ role: "user", content: text, from });
@@ -78,9 +81,9 @@ module.exports = function createRemote(eng) {
       pushStatus();
       try {
         const messages = [{ role: "system", content: SYSTEM },
-          ...history.slice(-MAX_HISTORY).map(({ role, content }) => ({ role, content }))];
+          ...history.map(({ role, content }) => ({ role, content }))];
         const r = await eng.chat(requestId, { messages });
-        history.push({ role: "assistant", content: r.text });
+        history.push({ role: "assistant", content: r.text, use: r.use });
         send("rc:turn", { phase: "done", requestId, text: r.text, tokPerSec: r.tokPerSec });
       } catch (e) {
         const msg = e.message === "stopped" ? "stopped" : e.message;
@@ -91,7 +94,7 @@ module.exports = function createRemote(eng) {
         eng.bus.off("chat:delta", onDelta);
         busyId = null;
         if (live) live.emit({ type: "turn_end" });
-        if (history.length > MAX_HISTORY * 2) history = history.slice(-MAX_HISTORY * 2);
+        if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
         pushStatus();
       }
     }).catch((e) => console.error("[rc] turn failed:", e && e.message)); // a failed turn must not block the ones after it

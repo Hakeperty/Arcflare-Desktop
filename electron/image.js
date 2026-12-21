@@ -65,6 +65,12 @@ function listImageModels(cfg = {}) {
   return { sd, models: out.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** A seed must be a whole number the engines can read back exactly; throws in words that say so. */
+function checkSeed(seed) {
+  if (seed == null || seed === "") return;
+  if (!Number.isSafeInteger(seed) || seed < 0) throw new Error("the seed must be a whole number from 0 to 9007199254740991");
+}
+
 /**
  * Generate one image with sd.cpp. Resolves to { file, ms }. Progress from
  * sd.cpp's "  12/20 - 1.23s/it" sampler lines goes to onEvent as percentages.
@@ -167,7 +173,16 @@ async function comfyRun(base, workflowFile, vars, out, { onEvent = () => {}, sig
   onEvent({ event: "stage", stage: "queued in ComfyUI" });
   const t0 = Date.now();
   for (;;) {
-    if (signal && signal.aborted) throw new Error("cancelled");
+    if (signal && signal.aborted) {
+      // Stopping the poll alone leaves ComfyUI rendering: drop it from the queue, and interrupt it only if it
+      // is the one running, since an older ComfyUI interrupts whatever runs, which may be someone else's.
+      await comfyRequest(base, "POST", "/queue", { delete: [id] }).catch(() => {});
+      try {
+        const q = JSON.parse((await comfyRequest(base, "GET", "/queue")).buf.toString());
+        if ((q.queue_running || []).some((item) => item[1] === id)) await comfyRequest(base, "POST", "/interrupt", { prompt_id: id });
+      } catch { /* ComfyUI gone or busy: nothing more to stop */ }
+      throw new Error("cancelled");
+    }
     await new Promise((r) => setTimeout(r, 1000));
     const hist = JSON.parse((await comfyRequest(base, "GET", `/history/${id}`)).buf.toString());
     const entry = hist[id];
@@ -187,4 +202,4 @@ async function comfyRun(base, workflowFile, vars, out, { onEvent = () => {}, sig
   }
 }
 
-module.exports = { findSd, listImageModels, sdGenerate, comfyStatus, comfyRun };
+module.exports = { checkSeed, findSd, listImageModels, sdGenerate, comfyStatus, comfyRun };

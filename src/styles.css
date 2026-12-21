@@ -99,7 +99,8 @@ textarea, input, .selectable { user-select: text; }
 .grow { flex: 1; min-width: 0; }
 .wrap { flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.grid3 > * { min-width: 0; }
 .sep { height: 1px; background: var(--border); margin: 14px 0; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -142,6 +143,7 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
   font: 13px var(--mono);
 }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
+.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The dropdown in the app's own style: square, with an amber chevron, not the system's. */
 .select {
   appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px; text-overflow: ellipsis;
@@ -238,14 +240,14 @@ fieldset.plain { display: contents; border: 0; margin: 0; padding: 0; min-width:
 /* Native controls in the accent colour instead of the browser's blue. */
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--accent); }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-/* Text fields already show focus on their border; a second ring around it doubled the line. */
-.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: none; }
 
 /* Quiet, quick transitions on things you point at. */
 .btn, .nav, .card, .tab, .chip, .agent-tool-h { transition: border-color .12s, color .12s, background-color .12s; }
 
 /* View header: label, title, one line, optional controls. */
-.view-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.view-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.view-head > .grow { flex: 1 1 440px; }
+.view-head > .row { margin-left: auto; }
 .view-head .h1 { margin: 6px 0 2px; }
 .view-head-p { margin: 4px 0 0; color: var(--muted); max-width: 720px; }
 
@@ -268,7 +270,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .card.click:focus-visible::before, .card.click:focus-visible::after { opacity: 1; }
 .card.click:focus-visible { border-color: var(--accent); outline-offset: 3px; }
 .card.click:focus-visible .go { color: var(--accent); }
-.card .go { font: 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); margin-top: 12px; }
+.card .go { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); margin-top: 12px; }
 .card.click:hover .go { color: var(--accent); }
 
 /* Empty states: a small dot-matrix picture, a title, a line, an action. */
@@ -379,9 +381,14 @@ input[type="color"]::-webkit-color-swatch { border: none; }
 /* ------------------------------------------------------ glossary terms ---- */
 .term { position: relative; border-bottom: 1px dotted var(--muted-2); cursor: help; }
 .term:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-/* Text fields already show focus on their border; a second ring around it doubled the line. */
-.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: none; }
 .term-tip { position: absolute; left: 0; top: calc(100% + 6px); z-index: 90; width: 260px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--accent); font: 12.5px/1.5 var(--sans, system-ui); color: var(--muted); text-transform: none; letter-spacing: normal; white-space: normal; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .term-tip b { display: block; color: var(--fg); margin-bottom: 4px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
 .card.loaded { border-color: color-mix(in srgb, var(--accent-2) 55%, var(--border)); box-shadow: inset 2px 0 0 var(--accent-2); }
+
+/* Studio > 3D model: generate, view, edit side by side; stacked in a narrow window so the viewport keeps its size. */
+.m3d { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(220px, 300px); flex: 1; min-height: 0; }
+@media (max-width: 1100px) {
+  .m3d { grid-template-columns: minmax(0, 1fr); grid-auto-rows: min-content; overflow-y: auto; }
+  .m3d-view { min-height: 440px; }
+}

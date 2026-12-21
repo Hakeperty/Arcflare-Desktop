@@ -155,7 +155,7 @@ async function connect() {
 // --------------------------------------------------------------- views ----
 
 const VIEWS = ["home", "chat", "agent", "studio", "models", "harnesses", "jobs", "settings"];
-const STUDIO_TABS = ["image", "3d model", "speech", "flow"];
+const STUDIO_TABS = ["image", "3d model", "speech", "video", "flow"];
 const results = [];
 
 const clickNav = (label) => evaluate(`(() => {
@@ -180,6 +180,16 @@ async function checkView(label) {
   if (!(await evaluate(viewOk(label)))) throw new Error(`${label} view disappeared after rendering`);
   const errs = problems.slice(before);
   results.push({ name: label, ok: errs.length === 0, errs });
+  // A numbered page eyebrow ("[ 07 ]") is the view's sidebar shortcut; a stale one points at the wrong key.
+  const nums = await evaluate(`(() => {
+    const nav = [...document.querySelectorAll(".sidebar .nav")].find((x) => x.textContent.replace(/\\^\\d|⌘\\d/, "").trim().replace(/^\\//, "").trim().startsWith(${JSON.stringify(label)}));
+    const eyebrow = document.querySelector("main .view-head")?.textContent.match(/^\\[\\s*(\\d+)\\s*\\]/);
+    return eyebrow ? [Number(eyebrow[1]), Number(nav.querySelector(".k").textContent.replace(/\\D/g, ""))] : null;
+  })()`);
+  if (nums && nums[0] !== 0) {
+    const ok = nums[0] === nums[1];
+    results.push({ name: `${label} page number matches its shortcut`, ok, errs: ok ? [] : [`page says ${nums[0]}, shortcut is ${nums[1]}`] });
+  }
 }
 
 async function checkStudioTab(tab) {
@@ -212,6 +222,28 @@ try {
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");
   results.push({ name: "ctrl+1 shortcut", ok: true, errs: [] });
+  // A <video> seeks with Range requests; the app's file protocol must answer them with 206.
+  const clip = join(arcHome, "gen", "out", "range.bin");
+  mkdirSync(dirname(clip), { recursive: true });
+  writeFileSync(clip, Buffer.from(Array.from({ length: 100 }, (_, i) => i)));
+  const got = await evaluate(`fetch("arcfile://local/?p=" + encodeURIComponent(${JSON.stringify(clip)}), { headers: { Range: "bytes=10-19" } })
+    .then(async (r) => [r.status, r.headers.get("content-range"), Array.from(new Uint8Array(await r.arrayBuffer())).join(",")])`);
+  const want = [206, "bytes 10-19/100", "10,11,12,13,14,15,16,17,18,19"];
+  const rangeOk = JSON.stringify(got) === JSON.stringify(want);
+  results.push({ name: "file protocol answers a byte range", ok: rangeOk, errs: rangeOk ? [] : [`got ${JSON.stringify(got)}`] });
+  // Flow fits its graph to the canvas; a bigger window must give a bigger fit, not a tiny graph in a corner.
+  const zoom = () => evaluate(`(() => { const s = [...document.querySelectorAll("main span")].find((x) => / nodes · \\d+%$/.test(x.textContent)); return s ? Number(s.textContent.match(/(\\d+)%$/)[1]) : null; })()`);
+  await clickNav("studio");
+  await evaluate(`[...document.querySelectorAll("main .tab")].find((x) => x.textContent.trim().toLowerCase() === "flow").click(), true`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
+  await sleep(800);
+  const small = await zoom();
+  await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await sleep(800);
+  const big = await zoom();
+  await send("Emulation.clearDeviceMetricsOverride", {});
+  const fitOk = small !== null && big !== null && big > small;
+  results.push({ name: "flow refits when the window grows", ok: fitOk, errs: fitOk ? [] : [`zoom ${small}% at 900x650, ${big}% at 1600x1000`] });
 } catch (e) {
   failed = true;
   results.push({ name: "run", ok: false, errs: [String(e && e.message || e)] });

@@ -19,9 +19,11 @@ const serve = require("arcflare/lib/serve");
 const models = require("arcflare/lib/models");
 const engine = require("arcflare/lib/engine");
 const gen = require("arcflare/lib/gen");
+const { stampPath } = require("./files");
 const hub = require("arcflare/lib/hub");
 const harness = require("arcflare/lib/harness");
 const { ResidentPool } = require("arcflare/lib/gen/resident");
+const context = require("arcflare/lib/agent/context");
 
 // Arcs (ArcFlare's own models) arrived in engine 1.3; an older engine has none.
 let arcs = null;
@@ -43,7 +45,7 @@ const runner = pool.runner();
 // ------------------------------------------------------------------ state ----
 
 const state = {
-  loaded: null,          // { id, servedId, port, ctx, name }
+  loaded: null,          // { id, servedId, port, ctx, offloaded, name }
   lastModelId: null,     // what to reload after the studio borrowed the GPU
   loading: null,         // Promise while a load is in flight
   freedForStudio: false,
@@ -124,7 +126,7 @@ async function loadModel(id, opts = {}) {
       e.log = r.log;
       throw e;
     }
-    state.loaded = { id: m.id, servedId: r.servedId, port: r.port, ctx: r.ctx, name: (m.meta && m.meta.name) || m.id };
+    state.loaded = { id: m.id, servedId: r.servedId, port: r.port, ctx: r.ctx, offloaded: !!r.offloaded, name: (m.meta && m.meta.name) || m.id };
     state.lastModelId = m.id;
     state.freedForStudio = false;
     const c = cfg();
@@ -164,12 +166,47 @@ const chats = new Map(); // requestId -> http.ClientRequest, or null while the m
  * Stream a chat completion. Deltas go out as "chat:delta" events; resolves
  * with the final text and timings. `stop(requestId)` aborts it.
  */
-async function chat(requestId, { messages, temperature, maxTokens }) {
+async function chat(requestId, opts) {
   // Registered before the model is ready, so a stop pressed while it reloads
   // is remembered (stopChat removes the entry) instead of silently dropped.
   chats.set(requestId, null);
-  let m;
-  try { m = await ensureChatModel(); } catch (e) { chats.delete(requestId); throw e; }
+  // Any failure before the request exists (model check, Arc, bad port) must not leave the entry behind.
+  try { return await streamChat(requestId, opts); } catch (e) { chats.delete(requestId); throw e; }
+}
+
+/**
+ * What of a conversation is sent: all of it while it fits, otherwise the system
+ * prompt and the newest turns, with room kept for the reply. llama-server refuses
+ * a prompt longer than its context, so without this a long chat could not go on.
+ */
+async function fitToContext(messages, m, maxTokens) {
+  const budget = Math.min(context.planBudget(m.ctx, maxTokens).promptBudget, Math.floor(m.ctx * 0.75));
+  const system = messages[0].role === "system" ? [messages[0]] : [];
+  const all = messages.slice(system.length);
+  let rest = all;
+  while (m.ctx && rest.length > 1) {
+    const sent = [...system, ...rest];
+    const text = sent.map((x) => x.content).join("\n");
+    if (text.length + sent.length * 4 <= budget) break; // a token is a character or more, so this fits uncounted
+    // compact() estimates tokens from the length; the server's own count says how far off that is for this text.
+    const estimated = context.totalTokens(sent);
+    const counted = await context.countTokens(m.port, text);
+    const room = counted ? (budget * estimated) / (counted + sent.length * 4) : budget;
+    if (estimated <= room) break;
+    // Leave out in steps of a quarter of the room: the first message sent then stays the same for
+    // several turns, and the server can reuse what it has already read.
+    const target = estimated - Math.ceil((estimated - room) / (room / 4)) * (room / 4);
+    // compact() never drops the first message, so there is always a system message in that place.
+    const kept = context.compact([system[0] || { role: "system", content: "" }, ...rest], target, { keepRecent: 1 }).messages.slice(1);
+    while (kept.length > 1 && kept[0].role === "assistant") kept.shift(); // an answer without its question
+    if (kept.length >= rest.length) break; // nothing more can go
+    rest = kept;
+  }
+  return { messages: [...system, ...rest], dropped: all.length - rest.length };
+}
+
+async function streamChat(requestId, { messages, temperature, maxTokens }) {
+  const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
   // With an Arc chosen, its instructions go first and the chat's own system
   // prompt is added after them. They are put on here, in the main process, so
@@ -181,10 +218,13 @@ async function chat(requestId, { messages, temperature, maxTokens }) {
     messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
     if (temperature == null && arc.sampling && arc.sampling.temperature != null) temperature = arc.sampling.temperature;
   }
+  const fit = await fitToContext(messages, m, maxTokens);
+  if (!chats.has(requestId)) throw new Error("stopped");
   const body = JSON.stringify({
     model: m.servedId,
-    messages,
+    messages: fit.messages,
     stream: true,
+    stream_options: { include_usage: true }, // the whole prompt's tokens; timings count only the part not cached
     temperature: temperature ?? 0.7,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
     // Ask llama.cpp for its own timings in the final chunk.
@@ -198,12 +238,13 @@ async function chat(requestId, { messages, temperature, maxTokens }) {
       if (res.statusCode >= 400) {
         let err = "";
         res.on("data", (d) => (err += d));
-        res.on("end", () => { chats.delete(requestId); reject(new Error(`the model answered ${res.statusCode}: ${err.slice(0, 200)}`)); });
+        res.on("end", () => { chats.delete(requestId); reject(new Error(tooLong(err) || `the model answered ${res.statusCode}: ${err.slice(0, 200)}`)); });
         return;
       }
       let buf = "";
       let text = "";
       let timings = null;
+      let usage = null;
       let failed = null;
       res.setEncoding("utf8"); // a multi-byte character split across two chunks stays whole
       res.on("data", (d) => {
@@ -220,6 +261,7 @@ async function chat(requestId, { messages, temperature, maxTokens }) {
             // A failure in the middle of a reply (out of GPU memory, say) arrives as an error object.
             if (j.error) { failed = String((j.error && j.error.message) || j.error).slice(0, 300); continue; }
             if (j.timings) timings = j.timings;
+            if (j.usage) usage = j.usage;
             const d0 = j.choices && j.choices[0] && j.choices[0].delta;
             if (!d0) continue;
             if (d0.reasoning_content) bus.emit("chat:delta", { requestId, kind: "reasoning", text: d0.reasoning_content });
@@ -233,8 +275,7 @@ async function chat(requestId, { messages, temperature, maxTokens }) {
         resolve({
           text,
           tokPerSec: timings && timings.predicted_per_second ? Math.round(timings.predicted_per_second * 10) / 10 : null,
-          promptTokens: timings ? timings.prompt_n : null,
-          outputTokens: timings ? timings.predicted_n : null,
+          use: { tokens: usage ? usage.prompt_tokens + usage.completion_tokens : null, ctx: m.ctx, dropped: fit.dropped },
         });
       });
       res.on("error", (e) => { chats.delete(requestId); reject(e); });
@@ -243,6 +284,15 @@ async function chat(requestId, { messages, temperature, maxTokens }) {
     chats.set(requestId, req);
     req.end(body);
   });
+}
+
+/** llama-server's refusal of an over-long prompt, in words that say what to do; null for any other error. */
+function tooLong(body) {
+  let e;
+  try { e = JSON.parse(body).error; } catch { return null; }
+  if (!e || e.type !== "exceed_context_size_error") return null;
+  const n = (x) => Number(x).toLocaleString("en");
+  return `this message and the system prompt take ${n(e.n_prompt_tokens)} tokens, and the model's context holds ${n(e.n_ctx)}. Shorten the message, or load a model with a longer context`;
 }
 
 function stopChat(requestId) {
@@ -280,12 +330,16 @@ Use small, conservative amounts unless the request is emphatic.`;
 // them all in one tray, and the app can be closed with a job running.
 
 const jobs = new Map();
+const MAX_FINISHED_JOBS = 100;
 let jobSeq = 0;
 
 function newJob(kind, title, meta = {}) {
   const job = { id: `job${++jobSeq}`, kind, title, state: "running", stage: "starting", progress: null,
     log: [], result: null, error: null, started: Date.now(), ended: null, meta };
   jobs.set(job.id, job);
+  // The list lives as long as the app: keep the newest finished jobs, and every running one.
+  const finished = [...jobs.values()].filter((j) => j.state !== "running");
+  for (const j of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) jobs.delete(j.id);
   bus.emit("job:update", publicJob(job));
   return job;
 }
@@ -322,14 +376,35 @@ function failureReason(log) {
   return null;
 }
 
+// A job's command runs in its own process group (not on Windows, where taskkill /T finds the tree),
+// so a cancel stops what it started too (pip, git, a download), not only the CLI. As killTree in
+// arcflare/lib/agent/tools.js, but SIGTERM, so pip can stop cleanly.
+function spawnTree(cmd, args, opts) {
+  return spawn(cmd, args, { ...opts, detached: process.platform !== "win32" });
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (process.platform === "win32") require("child_process").spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try { child.kill(); } catch { /* gone */ }
+  }
+}
+
 /** Run a CLI command as a job (pull, gen setup, engine install), streaming its output. */
 function cliJob(kind, title, args, meta) {
-  const job = newJob(kind, title, meta);
-  const child = spawn(process.execPath, [ARCFLARE_BIN, ...args], {
+  // Two runs of one download write to the same .part file and corrupt it, so a command already running is joined.
+  const command = args.join(" ");
+  const same = [...jobs.values()].find((j) => j.state === "running" && j.meta.command === command);
+  if (same) return publicJob(same);
+  const job = newJob(kind, title, { ...meta, command });
+  const child = spawnTree(process.execPath, [ARCFLARE_BIN, ...args], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
     windowsHide: true,
   });
-  job.abort = () => { try { child.kill(); } catch { /* gone */ } };
+  job.abort = () => killTree(child);
   child.on("error", (e) => update(job, { state: "failed", error: e.message }));
   const onData = (d) => {
     for (const raw of d.toString().split(/\r?\n|\r/)) {
@@ -401,8 +476,7 @@ function studioDir() {
 }
 
 function stamp(prefix, ext) {
-  const t = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return path.join(studioDir(), `${prefix}-${t}.${ext}`);
+  return stampPath(studioDir(), prefix, ext);
 }
 
 function generate3d(opts) {
@@ -419,16 +493,31 @@ function speak(opts) {
   }), m ? m.vram : 4);
 }
 
+function video(opts) {
+  const m = gen.byId(opts.model, "video");
+  if (!m || gen.kindOf(m) !== "video") throw new Error(`no video model "${opts.model}"`);
+  return studioJob("video", `Video · ${m.label}`, (o) => gen.video(cfg(), {
+    ...opts, out: opts.out || stamp("video", "mp4"), ...o,
+  }), m.vram);
+}
+
 function genSetup(id, opts = {}) {
   // Both become CLI arguments: only a known model and a plain word, never another flag.
   const m = id ? gen.byId(id) : null;
   if (!m) throw new Error(`no studio model "${id}"`);
   if (opts.torch && !/^[a-z0-9]+$/.test(String(opts.torch))) throw new Error("unknown torch build");
+  // Set-ups share one venv per environment (pip) and one repo checkout, so two at once corrupt each other.
+  const env = m.env || "";
+  const running = [...jobs.values()].find((j) => j.kind === "setup" && j.state === "running" && j.meta && j.meta.model && j.meta.env === env);
+  if (running) {
+    if (running.meta.model === m.id) return publicJob(running);
+    throw new Error(`${running.meta.model} is still being set up and shares this environment: wait for it to finish`);
+  }
   const args = ["gen", "setup", m.id];
   if (opts.torch) args.push("--torch", opts.torch);
   if (opts.torchFrom) args.push("--torch-from", opts.torchFrom);
   if (opts.texture) args.push("--texture");
-  return cliJob("setup", `Set up ${m.id}`, args, { model: m.id });
+  return cliJob("setup", `Set up ${m.id}`, args, { model: m.id, env });
 }
 
 function genStatus() {
@@ -438,6 +527,7 @@ function genStatus() {
     cloning: !!r.cloning, instruct: !!r.instruct, text: !!r.text, texture: !!r.texture,
     installed: !!r.repoPresent && !!r.python, weights: !!r.weights, voices: r.voices || null,
     defaultVoice: r.defaultVoice || null,
+    image: !!r.image, imageOnly: !!r.imageOnly, license: r.license || null, licenseWarning: r.licenseWarning || null,
   }));
 }
 
@@ -603,9 +693,8 @@ async function hubInstall(slug, accept) {
   // to ask. The app shows the same notice and passes the answer on.
   const uncensored = isUncensored(m, plan);
   if (uncensored && accept !== true) throw new Error("confirm the notice about abliterated models first");
-  const downloads = plan.kind === "pull" || plan.kind === "arc";
-  return cliJob(downloads ? "download" : "setup", `${downloads ? "Download" : "Set up"} ${m.name}`,
-    [...plan.argv, ...(uncensored && downloads ? ["--accept-uncensored"] : [])], { slug });
+  if (plan.kind === "gen") return genSetup(plan.id); // the Studio's own set-up, with its check for one already running
+  return cliJob("download", `Download ${m.name}`, [...plan.argv, ...(uncensored ? ["--accept-uncensored"] : [])], { slug });
 }
 
 // --------------------------------------------------------------- harnesses ----
@@ -738,8 +827,8 @@ function shutdown({ stopServer = true } = {}) {
 }
 
 module.exports = {
-  bus, systemInfo, listModels, loadModel, unloadModel, ensureChatModel, chat, stopChat, planEdit,
-  generate3d, speak, genSetup, genStatus, hubCatalogue, hubInstall,
+  bus, systemInfo, listModels, loadModel, unloadModel, ensureChatModel, chat, chats, stopChat, planEdit,
+  generate3d, speak, video, genSetup, genStatus, hubCatalogue, hubInstall,
   arcList, arcUse, arcInstall, activeArc, arcs,
   storeList, storeSkillAdd, storeSkillRemove, storeMcpAdd, storeMcpRemove, skillsList, skillSet,
   linuxTerminal, LINUX_TERMINALS, winStartLine,

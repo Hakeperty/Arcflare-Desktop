@@ -22,6 +22,7 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
   const [comfy, setComfy] = useState<{ up: boolean; version?: string } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [recent, setRecent] = useState<StudioFile[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const job = useJob(jobId);
@@ -37,7 +38,9 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
   }, [job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function run() {
+    if (starting) return;
     setErr("");
+    setStarting(true);
     const [w, h] = SIZES[size];
     try {
       const j = await api.generateImage({
@@ -46,9 +49,10 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
       });
       setJobId(j.id);
     } catch (e) { setErr((e as Error).message); }
+    finally { setStarting(false); }
   }
 
-  const running = job?.state === "running";
+  const running = starting || job?.state === "running";
   return (
     <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", flex: 1, minHeight: 0 }}>
       <div style={{ borderRight: "1px solid var(--border)", overflowY: "auto", padding: 14 }} className="col">
@@ -60,7 +64,7 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
         </div>
         {backend === "sdcpp" ? (
           models && !models.sd ? (
-            <div className="empty" style={{ textAlign: "left" }}>
+            <div className="panel" style={{ padding: 12, borderColor: "var(--accent)", fontSize: 13 }}>
               stable-diffusion.cpp isn't installed. Get a release from <a href="https://github.com/leejet/stable-diffusion.cpp/releases" target="_blank" rel="noreferrer">github.com/leejet/stable-diffusion.cpp</a> and set its path in Settings.
             </div>
           ) : (

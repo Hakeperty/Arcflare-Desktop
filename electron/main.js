@@ -9,12 +9,16 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const { Readable } = require("stream");
+const { parseRange, TYPES } = require("./range");
 
 const eng = require("./engine");
 const image = require("./image");
 const remote = require("./remote")(eng);
 const agents = require("./agent")(eng);
 const savedSessions = require("./sessions");
+const { writeExport } = require("./files");
+const { applyPatch } = require("./settings");
 const updater = require("./updater")({
   send: (ch, p) => send(ch, p),
   // On unless switched off in Settings; stored in the shared config.json.
@@ -181,20 +185,7 @@ handle("settings:get", () => {
   };
 });
 handle("settings:set", (patch) => {
-  const strings = ["llamaServer", "memoryProfile", "studioVram", "sdcpp", "imageModelsDir", "comfyUrl", "genPython"];
-  const flags = ["stopServerOnQuit", "desktopUpdates", "setupDone", "machine", "desktop", "web"];
-  const c = serve.loadConfig();
-  for (const [k, v] of Object.entries(patch || {})) {
-    if (strings.includes(k)) {
-      if (typeof v !== "string") throw new Error(`${k} must be text`);
-      if (k === "comfyUrl" && v && !/^https?:\/\/[^\s]+$/i.test(v)) throw new Error("the ComfyUI address must start with http:// or https://");
-      c[k] = v;
-    } else if (flags.includes(k)) {
-      if (typeof v !== "boolean") throw new Error(`${k} must be on or off`);
-      c[k] = v;
-    }
-  }
-  serve.saveConfig(c);
+  serve.saveConfig(applyPatch(serve.loadConfig(), patch, serve.MEMORY_PROFILES));
   return true;
 });
 
@@ -268,10 +259,17 @@ handle("gen:tts", (opts = {}) => {
   return eng.speak({ ...opts, out: undefined });
 });
 
+handle("gen:video", (opts = {}) => {
+  requireAllowed(opts.image, "starting picture");
+  // Only these reach the engine: the size and frame count stay at each model's own defaults.
+  return eng.video({ model: String(opts.model || ""), prompt: String(opts.prompt || ""), image: opts.image, out: undefined });
+});
+
 handle("image:models", () => image.listImageModels(serve.loadConfig()));
 handle("image:generate", (opts = {}) => {
   const c = serve.loadConfig();
   requireAllowed(opts.initImage, "starting image");
+  image.checkSeed(opts.seed);
   if (opts.backend === "comfy") requireAllowed(opts.workflow, "workflow");
   else if (!image.listImageModels(c).models.some((m) => m.path === opts.model) && !allowed(opts.model)) {
     throw new Error("pick an image model from the list");
@@ -327,15 +325,12 @@ handle("files:saveAs", async (src, opts = {}) => {
 });
 handle("files:writeBytes", (name, bytes) => {
   // For edited meshes: the renderer exports a .glb; it lands in the studio folder.
-  const safe = path.basename(String(name)).replace(/[^\w.\-]+/g, "_") || "export.bin";
-  const out = path.join(eng.studioDir(), safe);
-  fs.writeFileSync(out, Buffer.from(bytes));
-  return grant(out);
+  return grant(writeExport(eng.studioDir(), name, bytes));
 });
 handle("files:reveal", (p) => { if (allowed(p)) shell.showItemInFolder(path.resolve(p)); return true; });
 handle("files:openStudio", () => shell.openPath(eng.studioDir()));
 handle("files:list", (kind) => {
-  const ext = { image: /\.(png|jpe?g|webp)$/i, mesh: /\.glb$/i, audio: /\.wav$/i }[kind] || /.*/;
+  const ext = { image: /\.(png|jpe?g|webp)$/i, mesh: /\.glb$/i, audio: /\.wav$/i, video: /\.mp4$/i }[kind] || /.*/;
   const dir = eng.studioDir();
   return fs.readdirSync(dir)
     .filter((f) => ext.test(f))
@@ -357,8 +352,17 @@ handle("open:external", (url) => {
 app.whenReady().then(() => {
   protocol.handle("arcfile", (req) => {
     const p = fileFromUrl(req.url);
-    if (!allowed(p) || !fs.existsSync(p)) return new Response("not allowed", { status: 403 });
-    return net.fetch(pathToFileURL(p).toString());
+    // One stat, so a file removed between a check and the read cannot throw here.
+    const st = allowed(p) ? fs.statSync(p, { throwIfNoEntry: false }) : null;
+    if (!st) return new Response("not allowed", { status: 403 });
+    // net.fetch drops Range for file: URLs, and a <video> cannot seek without 206 replies.
+    const size = st.size;
+    const r = parseRange(req.headers.get("range"), size);
+    if (!r) return net.fetch(pathToFileURL(p).toString());
+    if (r === "bad") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    return new Response(Readable.toWeb(fs.createReadStream(p, r)), { status: 206, headers: {
+      "Content-Type": TYPES[path.extname(p).toLowerCase()] || "application/octet-stream",
+      "Content-Length": String(r.end - r.start + 1), "Content-Range": `bytes ${r.start}-${r.end}/${size}`, "Accept-Ranges": "bytes" } });
   });
   // Electron grants every permission by default; the page only needs to copy text.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === "clipboard-sanitized-write"));

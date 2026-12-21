@@ -58,24 +58,27 @@ export type LocalModel = {
   fits: boolean | null;
 };
 
-export type LoadedModel = { id: string; servedId: string; port: number; ctx: number; name: string };
+export type LoadedModel = { id: string; servedId: string; port: number; ctx: number; name: string; offloaded?: boolean };
 
 export type ModelProgress = {
   id: string;
   stage: "planning" | "reloading" | "server-starting" | "server-ready" | "loading" | "retry" | "loaded" | "failed";
   ms?: number;
   ctx?: number;
-  reason?: "batch" | "context";
+  reason?: "batch" | "context" | "offload";
   reducedFrom?: number | null;
+  offloaded?: boolean;
   error?: string;
 };
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-export type ChatResult = { text: string; tokPerSec: number | null; promptTokens: number | null; outputTokens: number | null };
+/** Tokens the conversation took at the last reply (null when the server did not say), and how many older messages were not sent. */
+export type ContextUse = { tokens: number | null; ctx: number; dropped: number };
+export type ChatResult = { text: string; tokPerSec: number | null; use: ContextUse };
 
 export type GenModel = {
   id: string;
-  kind: "3d" | "tts";
+  kind: "3d" | "tts" | "video";
   label: string;
   params: string;
   vram: number;
@@ -88,11 +91,15 @@ export type GenModel = {
   weights: boolean;
   voices: string[] | null;
   defaultVoice: string | null;
+  image: boolean;
+  imageOnly: boolean;
+  license: string | null;
+  licenseWarning: string | null;
 };
 
 export type Job = {
   id: string;
-  kind: "3d" | "tts" | "image" | "setup" | "download" | "engine";
+  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine";
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
   stage: string;
@@ -189,6 +196,8 @@ export const api = {
   tts: (opts: { model: string; text: string; voice?: string; ref?: string; refText?: string; lang?: string; instruct?: string; speed?: number }) =>
     call<Job>("gen:tts", opts),
 
+  genVideo: (opts: { model: string; prompt: string; image?: string }) => call<Job>("gen:video", opts),
+
   imageModels: () => call<ImageModels>("image:models"),
   generateImage: (opts: {
     backend: "sdcpp" | "comfy"; model?: string; workflow?: string; prompt: string; negative?: string;
@@ -222,7 +231,7 @@ export const api = {
   writeBytes: (name: string, bytes: ArrayBuffer) => call<string>("files:writeBytes", name, bytes),
   reveal: (p: string) => call<boolean>("files:reveal", p),
   openStudioFolder: () => call<void>("files:openStudio"),
-  studioFiles: (kind: "image" | "mesh" | "audio") => call<StudioFile[]>("files:list", kind),
+  studioFiles: (kind: "image" | "mesh" | "audio" | "video") => call<StudioFile[]>("files:list", kind),
   openExternal: (url: string) => call<boolean>("open:external", url),
 };
 
@@ -237,7 +246,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 // ------------------------------------------------------------ phone (rc) ----
 
-export type RcTurn = { role: "user" | "assistant"; content: string; from?: "phone" | "desktop" };
+export type RcTurn = { role: "user" | "assistant"; content: string; from?: "phone" | "desktop"; use?: ContextUse };
 export type RcStatus = {
   on: boolean; connected: boolean; clients: number; relay: string; link: string; keyHint: string;
   qrSvg: string; note: string; busy: boolean; history: RcTurn[];
