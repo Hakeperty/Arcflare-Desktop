@@ -246,7 +246,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 // ------------------------------------------------------------ phone (rc) ----
 
-export type RcTurn = { role: "user" | "assistant"; content: string; from?: "phone" | "desktop" };
+export type RcTurn = { role: "user" | "assistant"; content: string; from?: "phone" | "desktop"; use?: ContextUse };
 export type RcStatus = {
   on: boolean; connected: boolean; clients: number; relay: string; link: string; keyHint: string;
   qrSvg: string; note: string; busy: boolean; history: RcTurn[];

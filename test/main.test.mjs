@@ -304,6 +304,9 @@ test("the phone chat uses the model's whole context, not a fixed 40 messages", a
   remote.say("still there?");
   await until(() => remote.status().history.length === 54 && !remote.status().busy, "the last two turns");
   assert.equal(remote.status().history.at(-1).content, "ok");
+  const { use } = remote.status().history.at(-1); // what the line under the chat shows
+  assert.equal(use.ctx, 4096);
+  assert.ok(use.tokens > 0 && use.dropped > 0, JSON.stringify(use));
 });
 
 async function fakeRelay() {

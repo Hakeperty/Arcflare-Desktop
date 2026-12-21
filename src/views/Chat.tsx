@@ -2,15 +2,15 @@
 // storage; the model, the prompt and the replies never leave the machine.
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { api, on, rc, uid, type ChatMessage, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
+import { api, on, rc, uid, type ChatMessage, type ContextUse, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
 import { Markdown } from "../ui/md";
-import { Progress, fmtCtx, EmptyState, pressable } from "../ui/kit";
+import { Meter, Progress, fmtCtx, EmptyState, pressable } from "../ui/kit";
 import { progressText, type View } from "../App";
 import { Term } from "../ui/Term";
 import { createBatcher, createSpeedMeter } from "../lib/stream";
 import { startersFor } from "../lib/starters";
 
-type Turn = ChatMessage & { id: string; reasoning?: string; tokPerSec?: number | null; error?: string };
+type Turn = ChatMessage & { id: string; reasoning?: string; tokPerSec?: number | null; use?: ContextUse; error?: string };
 type Convo = { id: string; title: string; system: string; turns: Turn[]; created: number };
 
 const STORE = "arcflare.chats";
@@ -122,7 +122,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     try {
       const r = await api.chat(requestId, { messages });
       batch.current.cancel(); // r.text is the whole reply; a late frame must not add its tail twice
-      patch(convo.id, (c) => ({ ...c, turns: c.turns.map((t) => (t.id === reply.id ? { ...t, content: r.text || t.content, tokPerSec: r.tokPerSec } : t)) }));
+      patch(convo.id, (c) => ({ ...c, turns: c.turns.map((t) => (t.id === reply.id ? { ...t, content: r.text || t.content, tokPerSec: r.tokPerSec, use: r.use } : t)) }));
     } catch (e) {
       const msg = (e as Error).message;
       batch.current.flush(); // keep what had arrived
@@ -257,8 +257,22 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
               {convo.turns.length > 0 && <button className="btn sm ghost" title="Ask the last question again" onClick={regenerate} disabled={!!busy}>retry</button>}
             </div>
           </div>
+          <ContextLine turns={convo.turns} />
         </div>
       </section>
+    </div>
+  );
+}
+
+/** How much of the model's context the conversation took at its last reply, and whether older messages were left out. */
+function ContextLine({ turns }: { turns: Turn[] }) {
+  const use = [...turns].reverse().find((t) => t.use)?.use;
+  if (!use || (use.tokens == null && !use.dropped)) return null;
+  const n = (x: number) => x.toLocaleString("en");
+  return (
+    <div style={{ maxWidth: 820, margin: "8px auto 0" }}>
+      {use.tokens != null && <Meter need={use.tokens} of={use.ctx} label={<><Term k="context">context</Term>: {n(use.tokens)} of {n(use.ctx)} tokens used</>} />}
+      {use.dropped > 0 && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The model no longer sees the {use.dropped === 1 ? "oldest message" : `oldest ${use.dropped} messages`} of this chat.</div>}
     </div>
   );
 }
@@ -329,7 +343,7 @@ function PhoneConversation({ remote, loaded, openPhone }: { remote: RcStatus | n
   const history = remote?.history ?? [];
   // While a reply streams, the history already holds its question; the reply
   // itself is the live one below.
-  const turns: Turn[] = history.map((h, i) => ({ id: String(i), role: h.role, content: h.content, from: h.from } as Turn & { from?: string }));
+  const turns: Turn[] = history.map((h, i) => ({ id: String(i), role: h.role, content: h.content, from: h.from, use: h.use } as Turn & { from?: string }));
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [history.length, live?.content]);
 
   async function send() {
@@ -378,6 +392,7 @@ function PhoneConversation({ remote, loaded, openPhone }: { remote: RcStatus | n
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <button className="btn primary" onClick={send} disabled={!input.trim()}>send</button>
         </div>
+        <ContextLine turns={turns} />
       </div>
     </section>
   );

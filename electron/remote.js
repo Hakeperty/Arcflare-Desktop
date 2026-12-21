@@ -21,7 +21,7 @@ const MAX_HISTORY = 500; // messages kept in memory and shown; eng.chat sends as
 
 module.exports = function createRemote(eng) {
   let session = null;
-  let history = [];           // { role, content, from? }
+  let history = [];           // { role, content, from?, use? }
   let queue = Promise.resolve();
   let busyId = null;
   let lastNote = "";
@@ -44,7 +44,7 @@ module.exports = function createRemote(eng) {
       qrSvg: qr.toSvg(qr.encode(link), { quiet: 3 }),
       note: lastNote,
       busy: !!busyId,
-      history: history.map(({ role, content, from }) => ({ role, content, from })),
+      history: history.map(({ role, content, from, use }) => ({ role, content, from, use })),
     };
   }
 
@@ -83,7 +83,7 @@ module.exports = function createRemote(eng) {
         const messages = [{ role: "system", content: SYSTEM },
           ...history.map(({ role, content }) => ({ role, content }))];
         const r = await eng.chat(requestId, { messages });
-        history.push({ role: "assistant", content: r.text });
+        history.push({ role: "assistant", content: r.text, use: r.use });
         send("rc:turn", { phase: "done", requestId, text: r.text, tokPerSec: r.tokPerSec });
       } catch (e) {
         const msg = e.message === "stopped" ? "stopped" : e.message;
