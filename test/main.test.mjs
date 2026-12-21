@@ -519,6 +519,23 @@ test("a second set-up of the same model joins the running one instead of startin
   eng.cancelJob(c.id);
 });
 
+test("the same download started twice joins the running one, and the hub shares the Studio's set-up check", async () => {
+  process.env.ARCFLARE_HUB = "http://127.0.0.1:1"; // offline: the catalogue bundled with the engine
+  try {
+    const a = await eng.hubInstall("gemma3-270m");
+    const b = await eng.hubInstall("gemma3-270m");
+    const studio = eng.genSetup("triposr");
+    const hub = await eng.hubInstall("triposr");
+    for (const j of [a, b, studio, hub]) eng.cancelJob(j.id);
+    assert.equal(b.id, a.id);
+    assert.equal(hub.id, studio.id);
+    assert.notEqual((await eng.hubInstall("gemma3-270m")).id, a.id, "a stopped download can be started again");
+  } finally {
+    delete process.env.ARCFLARE_HUB;
+    for (const j of eng.jobs()) eng.cancelJob(j.id);
+  }
+});
+
 test("cancelling a CLI job also stops the programs it started, such as pip", { skip: process.platform === "win32" && "taskkill is checked by hand on Windows" }, async () => {
   // Loaded into the job's arcflare process: it starts a child, as the CLI does with pip, notes its pid and stays up.
   const pidFile = join(tmp, "grandchild.pid");

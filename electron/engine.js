@@ -350,7 +350,11 @@ function killTree(child) {
 
 /** Run a CLI command as a job (pull, gen setup, engine install), streaming its output. */
 function cliJob(kind, title, args, meta) {
-  const job = newJob(kind, title, meta);
+  // Two runs of one download write to the same .part file and corrupt it, so a command already running is joined.
+  const command = args.join(" ");
+  const same = [...jobs.values()].find((j) => j.state === "running" && j.meta.command === command);
+  if (same) return publicJob(same);
+  const job = newJob(kind, title, { ...meta, command });
   const child = spawnTree(process.execPath, [ARCFLARE_BIN, ...args], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
     windowsHide: true,
@@ -644,9 +648,8 @@ async function hubInstall(slug, accept) {
   // to ask. The app shows the same notice and passes the answer on.
   const uncensored = isUncensored(m, plan);
   if (uncensored && accept !== true) throw new Error("confirm the notice about abliterated models first");
-  const downloads = plan.kind === "pull" || plan.kind === "arc";
-  return cliJob(downloads ? "download" : "setup", `${downloads ? "Download" : "Set up"} ${m.name}`,
-    [...plan.argv, ...(uncensored && downloads ? ["--accept-uncensored"] : [])], { slug });
+  if (plan.kind === "gen") return genSetup(plan.id); // the Studio's own set-up, with its check for one already running
+  return cliJob("download", `Download ${m.name}`, [...plan.argv, ...(uncensored ? ["--accept-uncensored"] : [])], { slug });
 }
 
 // --------------------------------------------------------------- harnesses ----
