@@ -203,6 +203,7 @@ async function fitToContext(messages, m, maxTokens) {
       while ((rest.length > 3 && left > target) || (rest.length > 1 && rest[0].role === "assistant")); // no answer without its question
       continue;
     }
+    if (rest[0].role === "assistant") { rest = rest.slice(1); continue; }
     // The last question and answer alone are too long: they are shortened, never the new message.
     const last = rest[rest.length - 1];
     const cut = context.compact([system[0] || { role: "system", content: "" }, ...rest.slice(0, -1)],

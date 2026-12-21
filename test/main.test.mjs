@@ -190,6 +190,9 @@ test("a chat whose newest messages are the densest still fits after the older on
   assert.ok(asked.at(-1).length >= 2);
   assert.deepEqual(asked.at(-1).map((m) => m.role), ["user", "assistant", "user"], "the last turn is shortened, not lost");
   assert.equal(asked.at(-1).at(-1).content, "hi", "the new message is never shortened");
+  // An answer whose question is not there is left out, not shortened.
+  await eng.chat("answer-first", { messages: [{ role: "assistant", content: "7".repeat(5000) }, { role: "user", content: "hi" }] });
+  assert.deepEqual(asked.at(-1), [{ role: "user", content: "hi" }]);
 });
 
 test("a long chat in Chinese or emoji fits too, also when the server cannot count tokens", async () => {
