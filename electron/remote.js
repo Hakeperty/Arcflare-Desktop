@@ -17,7 +17,7 @@ const serve = require("arcflare/lib/serve");
 
 const SYSTEM = "You are a helpful assistant running locally on the user's own computer. "
   + "The user is writing from their phone, so keep answers clear and reasonably short.";
-const MAX_HISTORY = 40; // messages kept for context; older ones fall off
+const MAX_HISTORY = 500; // messages kept in memory and shown; eng.chat sends as many of them as the model's context holds
 
 module.exports = function createRemote(eng) {
   let session = null;
@@ -81,7 +81,7 @@ module.exports = function createRemote(eng) {
       pushStatus();
       try {
         const messages = [{ role: "system", content: SYSTEM },
-          ...history.slice(-MAX_HISTORY).map(({ role, content }) => ({ role, content }))];
+          ...history.map(({ role, content }) => ({ role, content }))];
         const r = await eng.chat(requestId, { messages });
         history.push({ role: "assistant", content: r.text });
         send("rc:turn", { phase: "done", requestId, text: r.text, tokPerSec: r.tokPerSec });
@@ -94,7 +94,7 @@ module.exports = function createRemote(eng) {
         eng.bus.off("chat:delta", onDelta);
         busyId = null;
         if (live) live.emit({ type: "turn_end" });
-        if (history.length > MAX_HISTORY * 2) history = history.slice(-MAX_HISTORY * 2);
+        if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
         pushStatus();
       }
     }).catch((e) => console.error("[rc] turn failed:", e && e.message)); // a failed turn must not block the ones after it

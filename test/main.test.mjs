@@ -290,6 +290,22 @@ test("a phone turn that fails outside the chat does not block the turns after it
   } finally { console.error = err; }
 });
 
+test("the phone chat uses the model's whole context, not a fixed 40 messages", async () => {
+  const asked = await strictLlama(65536);
+  const remote = require("../electron/remote.js")(eng);
+  for (let i = 0; i < 25; i++) remote.say(`message ${i}`);
+  await until(() => asked.length === 25 && !remote.status().busy, "25 turns");
+  const sent = asked.at(-1);
+  assert.equal(sent[0].role, "system");
+  assert.equal(sent[1].content, "message 0", "everything fits, so everything is sent");
+  assert.equal(remote.status().history.length, 50);
+  await strictLlama(4096); // a smaller model is loaded: the same conversation still gets an answer
+  remote.say("x".repeat(3000));
+  remote.say("still there?");
+  await until(() => remote.status().history.length === 54 && !remote.status().busy, "the last two turns");
+  assert.equal(remote.status().history.at(-1).content, "ok");
+});
+
 async function fakeRelay() {
   const seen = { open: 0, close: 0 };
   let release;
