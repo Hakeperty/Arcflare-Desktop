@@ -303,7 +303,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .starter:hover, .starter:focus-visible { border-color: var(--accent); color: var(--fg); }
 .welcome-panda { margin: 0 0 10px 2px; }
 .welcome-done { float: right; margin: -6px -4px 0 12px; }
-@media (max-width: 900px) { .banner-panda { display: none; } }
+@media (max-width: 1100px) { .banner-panda { display: none; } } /* narrower, it covers the text */
 .empty-title { font-weight: 600; font-size: 15px; }
 .empty-body { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.55; }
 
