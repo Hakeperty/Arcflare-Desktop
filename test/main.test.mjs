@@ -596,6 +596,16 @@ test("video refuses a model that is not a video model before starting a job", ()
   assert.throws(() => eng.video({ model: notVideo, prompt: "x" }), /no video model/);
 });
 
+// gen image arrived in the engine with CLI 1.6.0.
+const flux = eng.genStatus().find((m) => m.kind === "image");
+test("the engine's image model is offered with its sign-in note, and no other model makes pictures", { skip: !flux && "this engine has no gen image yet" }, () => {
+  assert.match(flux.gated, /sign in to Hugging Face/);
+  assert.equal(flux.hf, "black-forest-labs/FLUX.1-schnell");
+  for (const model of ["--bogus", eng.genStatus().find((m) => m.kind === "video").id]) {
+    assert.throws(() => eng.picture({ model, prompt: "x" }), /no image model/);
+  }
+});
+
 // gen video arrived in the engine with ArcFlare-Code fb49091; CI checks out the engine's default branch.
 const engineHasVideo = eng.genStatus().some((m) => m.kind === "video");
 test("genStatus lists the video models with their licence line", { skip: !engineHasVideo && "this engine has no gen video yet" }, () => {

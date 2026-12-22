@@ -1,14 +1,14 @@
-// Images: stable-diffusion.cpp on this machine, or your own ComfyUI workflow.
+// Images: stable-diffusion.cpp on this machine, your own ComfyUI workflow, or the engine's FLUX.1 schnell.
 
 import { useEffect, useState } from "react";
-import { api, fileUrl, type ImageModels, type StudioFile } from "../../lib/api";
+import { api, fileUrl, type GenModel, type ImageModels, type StudioFile } from "../../lib/api";
 import { Field, JobStatus, Panel, useJob, EmptyState } from "../../ui/kit";
 import type { Handoff } from "../Studio";
 
 const SIZES: [number, number, string][] = [[512, 512, "512 square"], [768, 768, "768 square"], [1024, 1024, "1024 square"], [768, 512, "768×512 wide"], [512, 768, "512×768 tall"], [1024, 576, "1024×576 16:9"]];
 
 export function ImageTab({ handoff }: { handoff: Handoff }) {
-  const [backend, setBackend] = useState<"sdcpp" | "comfy">("sdcpp");
+  const [backend, setBackend] = useState<"sdcpp" | "comfy" | "engine">("sdcpp");
   const [models, setModels] = useState<ImageModels | null>(null);
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("a small wooden treasure chest with brass corners, centred, plain background, studio lighting");
@@ -25,9 +25,14 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
   const [starting, setStarting] = useState(false); // the click has been sent, the job is not known yet
   const [recent, setRecent] = useState<StudioFile[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
+  const [flux, setFlux] = useState<GenModel | null>(null); // null: an engine from before CLI 1.6.0
+  const [setupId, setSetupId] = useState<string | null>(null);
   const job = useJob(jobId);
+  const setupJob = useJob(setupId);
 
   const refreshRecent = () => api.studioFiles("image").then((r) => { setRecent(r); if (!current && r[0]) setCurrent(r[0].path); }).catch(() => {});
+  const refreshFlux = () => { api.genStatus().then((all) => setFlux(all.find((x) => x.kind === "image") ?? null)).catch((e) => setErr(e.message)); };
+  useEffect(refreshFlux, [setupJob?.state]);
   useEffect(() => {
     api.imageModels().then((m) => { setModels(m); if (m.models[0]) setModel(m.models[0].path); }).catch((e) => setErr(e.message));
     api.comfyStatus().then(setComfy).catch(() => setComfy({ up: false }));
@@ -37,6 +42,11 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
     if (job?.state === "done" && job.result?.file) { setCurrent(String(job.result.file)); refreshRecent(); }
   }, [job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function setUp(torch: "cuda" | "cpu") {
+    setErr("");
+    try { setSetupId((await api.genSetup(flux!.id, { torch })).id); } catch (e) { setErr((e as Error).message); }
+  }
+
   async function run() {
     if (starting) return;
     setErr("");
@@ -44,7 +54,7 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
     const [w, h] = SIZES[size];
     try {
       const j = await api.generateImage({
-        backend, model, workflow, prompt, negative, width: w, height: h, steps, cfg,
+        backend, model: backend === "engine" ? flux?.id : model, workflow, prompt, negative, width: w, height: h, steps, cfg,
         seed: seed.trim() ? Number(seed) : undefined, lowVram,
       });
       setJobId(j.id);
@@ -56,13 +66,33 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", flex: 1, minHeight: 0 }}>
       <div style={{ borderRight: "1px solid var(--border)", overflowY: "auto", padding: 14 }} className="col">
-        <div className="row">
+        <div className="row wrap">
           <button className={`btn sm${backend === "sdcpp" ? " on" : ""}`} onClick={() => setBackend("sdcpp")}>stable-diffusion.cpp</button>
           <button className={`btn sm${backend === "comfy" ? " on" : ""}`} onClick={() => setBackend("comfy")}>
             <span className={`led ${comfy?.up ? "on" : "off"}`} /> comfyui
           </button>
+          {flux && <button className={`btn sm${backend === "engine" ? " on" : ""}`} onClick={() => { setBackend("engine"); setSize(SIZES.findIndex(([w, h]) => w === 1024 && h === 1024)); }}>{flux.label}</button>}
         </div>
-        {backend === "sdcpp" ? (
+        {backend === "engine" ? flux && (
+          <>
+            <div className="dim" style={{ fontSize: 13 }}>{flux.note} · ~{flux.vram} GB of GPU memory</div>
+            {!flux.weights && flux.gated && (
+              <div className="panel" style={{ padding: 12, borderColor: "var(--accent)", fontSize: 13 }}>
+                {flux.label} is {flux.gated}. Open <a href={`https://huggingface.co/${flux.hf}`} target="_blank" rel="noreferrer">its page</a>, log in and accept. If this computer is not signed in yet, the first run shows the command for it.
+              </div>
+            )}
+            {!flux.installed && (
+              <div className="panel" style={{ padding: 12, borderColor: "var(--accent)" }}>
+                <div style={{ fontSize: 13, marginBottom: 10 }}>{flux.label} isn't set up yet. Setup installs its packages (a few GB) in the Python environment it shares with video; the model downloads on the first run.</div>
+                <div className="row wrap">
+                  <button className="btn primary sm" onClick={() => setUp("cuda")}>set up (NVIDIA)</button>
+                  <button className="btn sm" onClick={() => setUp("cpu")}>set up (CPU / Mac)</button>
+                </div>
+                {setupJob && <div style={{ marginTop: 10 }}><JobStatus job={setupJob} /><div className="log" style={{ marginTop: 6 }}>{setupJob.log.slice(-8).join("\n")}</div></div>}
+              </div>
+            )}
+          </>
+        ) : backend === "sdcpp" ? (
           models && !models.sd ? (
             <div className="panel" style={{ padding: 12, borderColor: "var(--accent)", fontSize: 13 }}>
               stable-diffusion.cpp isn't installed. Get a release from <a href="https://github.com/leejet/stable-diffusion.cpp/releases" target="_blank" rel="noreferrer">github.com/leejet/stable-diffusion.cpp</a> and set its path in Settings.
@@ -85,8 +115,8 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
           </Field>
         )}
         <Field label="prompt"><textarea className="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></Field>
-        <Field label="negative prompt"><textarea className="textarea" rows={2} value={negative} onChange={(e) => setNegative(e.target.value)} /></Field>
-        {backend === "sdcpp" && (
+        {backend !== "engine" && <Field label="negative prompt"><textarea className="textarea" rows={2} value={negative} onChange={(e) => setNegative(e.target.value)} /></Field>}
+        {backend !== "comfy" && (
           <>
             <div className="grid2">
               <Field label="size">
@@ -95,15 +125,17 @@ export function ImageTab({ handoff }: { handoff: Handoff }) {
                 </select>
               </Field>
               <Field label="seed"><input className="input" value={seed} placeholder="random" onChange={(e) => setSeed(e.target.value.replace(/[^\d]/g, ""))} /></Field>
+              {backend === "sdcpp" && <>
               <Field label={`steps · ${steps}`}><input type="range" min={4} max={60} value={steps} onChange={(e) => setSteps(Number(e.target.value))} /></Field>
               <Field label={`guidance · ${cfg}`}><input type="range" min={1} max={15} step={0.5} value={cfg} onChange={(e) => setCfg(Number(e.target.value))} /></Field>
+              </>}
             </div>
-            <label className="row" style={{ gap: 8, fontSize: 13 }}>
+            {backend === "sdcpp" && <label className="row" style={{ gap: 8, fontSize: 13 }}>
               <input type="checkbox" checked={lowVram} onChange={(e) => setLowVram(e.target.checked)} /> low VRAM (weights in RAM, tiled VAE)
-            </label>
+            </label>}
           </>
         )}
-        <button className="btn primary" onClick={run} disabled={running || !prompt.trim() || (backend === "sdcpp" ? !model : !workflow)}>
+        <button className="btn primary" onClick={run} disabled={running || !prompt.trim() || (backend === "engine" ? !flux?.installed : backend === "sdcpp" ? !model : !workflow)}>
           {running ? "generating…" : "generate"}
         </button>
         {err && <div className="err">{err}</div>}

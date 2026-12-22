@@ -218,6 +218,14 @@ try {
     await checkView(v);
     if (v === "studio") for (const t of STUDIO_TABS) await checkStudioTab(t);
   }
+  // The engine's own image model is one of the Image tab's choices, with its set-up button and sign-in note.
+  await clickNav("studio");
+  await checkStudioTab("image");
+  await until(`[...document.querySelectorAll("main button")].some((x) => x.textContent.trim() === "FLUX.1 schnell")`, "the FLUX.1 schnell choice");
+  await evaluate(`[...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === "FLUX.1 schnell").click(), true`);
+  await sleep(300);
+  const fluxOk = await evaluate(`(() => { const t = document.querySelector("main").textContent; const g = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === "generate"); return /set up \\(NVIDIA\\)/.test(t) && /sign in to Hugging Face/.test(t) && !/negative prompt/i.test(t) && !!g && g.disabled; })()`);
+  results.push({ name: "studio › image › FLUX.1 schnell", ok: fluxOk, errs: fluxOk ? [] : ["the set-up button, sign-in note or disabled generate button is missing"] });
   // Keyboard switching (Ctrl+1 → home) goes through the same state.
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");

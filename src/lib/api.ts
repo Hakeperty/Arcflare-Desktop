@@ -78,7 +78,7 @@ export type ChatResult = { text: string; tokPerSec: number | null; use: ContextU
 
 export type GenModel = {
   id: string;
-  kind: "3d" | "tts" | "video";
+  kind: "3d" | "tts" | "video" | "image";
   label: string;
   params: string;
   vram: number;
@@ -95,6 +95,8 @@ export type GenModel = {
   imageOnly: boolean;
   license: string | null;
   licenseWarning: string | null;
+  gated: string | null; // why the maker wants a sign-in before the download
+  hf: string | null;
 };
 
 export type Job = {
@@ -200,7 +202,7 @@ export const api = {
 
   imageModels: () => call<ImageModels>("image:models"),
   generateImage: (opts: {
-    backend: "sdcpp" | "comfy"; model?: string; workflow?: string; prompt: string; negative?: string;
+    backend: "sdcpp" | "comfy" | "engine"; model?: string; workflow?: string; prompt: string; negative?: string;
     width?: number; height?: number; steps?: number; cfg?: number; seed?: number; sampler?: string;
     initImage?: string; strength?: number; lowVram?: boolean;
   }) => call<Job>("image:generate", opts),

@@ -270,6 +270,9 @@ handle("image:generate", (opts = {}) => {
   const c = serve.loadConfig();
   requireAllowed(opts.initImage, "starting image");
   image.checkSeed(opts.seed);
+  if (opts.backend === "engine") {
+    return eng.picture({ model: String(opts.model || ""), prompt: String(opts.prompt || ""), size: `${opts.width}x${opts.height}`, seed: opts.seed });
+  }
   if (opts.backend === "comfy") requireAllowed(opts.workflow, "workflow");
   else if (!image.listImageModels(c).models.some((m) => m.path === opts.model) && !allowed(opts.model)) {
     throw new Error("pick an image model from the list");
