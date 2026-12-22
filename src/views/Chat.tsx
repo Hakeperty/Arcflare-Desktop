@@ -10,7 +10,7 @@ import { Term } from "../ui/Term";
 import { createBatcher, createSpeedMeter } from "../lib/stream";
 import { startersFor } from "../lib/starters";
 import { currentUse } from "../lib/contextUse";
-import { fileProblem, matches, toMarkdown, withFiles, type ChatFile } from "../lib/chat";
+import { decode, fileProblem, matches, toMarkdown, withFiles, type ChatFile } from "../lib/chat";
 
 type Turn = ChatMessage & { id: string; files?: ChatFile[]; reasoning?: string; tokPerSec?: number | null; use?: ContextUse; error?: string };
 type Convo = { id: string; title: string; system: string; turns: Turn[]; created: number };
@@ -24,7 +24,7 @@ function loadConvos(): Convo[] {
 function saveConvos(c: Convo[]) {
   const keep = c.slice(0, 100);
   try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch {
-    // Storage is full (about 5 million characters): the chats matter more than copies of files that are still on disk.
+    // Storage is full (about 5 million characters): the chats matter more than their copies of attached files. The names stay, so the reader sees what was there.
     const slim = keep.map((x) => ({ ...x, turns: x.turns.map(({ files, ...t }) => (files ? { ...t, content: `[${files.map((f) => f.name).join(", ")}] ${t.content}`.trim() } : t)) }));
     try { localStorage.setItem(STORE, JSON.stringify(slim)); } catch { /* storage blocked */ }
   }
@@ -157,11 +157,23 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
   function submit() {
     if (busy || (!input.trim() && !files.length)) return;
     void send(input, editAt >= 0 ? convo.turns.slice(0, editAt) : undefined, files);
-    clearDraft();
+    putBack();
   }
-  function clearDraft() { setInput(""); setFiles([]); setFileErr(""); setEditing(null); }
+  // Editing borrows the message box: what was being written comes back afterwards.
+  const composer = useRef({ input, files, editing });
+  composer.current = { input, files, editing };
+  const draft = useRef<{ input: string; files: ChatFile[] }>({ input: "", files: [] });
+  const putBack = useCallback(() => {
+    setInput(draft.current.input); setFiles(draft.current.files); setFileErr(""); setEditing(null);
+    draft.current = { input: "", files: [] };
+  }, []);
+  // Files and an edit belong to the chat they were made in.
+  useEffect(() => () => { if (composer.current.editing) putBack(); setFiles([]); setFileErr(""); }, [convo.id, putBack]);
   // Stable, so the turns above a streaming reply are not rendered again.
-  const edit = useCallback((t: Turn) => { setEditing(t.id); setInput(t.content); setFiles(t.files ?? []); setFileErr(""); }, []);
+  const edit = useCallback((t: Turn) => {
+    if (!composer.current.editing) draft.current = { input: composer.current.input, files: composer.current.files };
+    setEditing(t.id); setInput(t.content); setFiles(t.files ?? []); setFileErr("");
+  }, []);
 
   async function attach(list: FileList) {
     const picked = [...list];
@@ -169,8 +181,8 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     const big = picked.find((f) => f.size > 1_000_000);
     if (big) { setFileErr(`${big.name} is too large for a message.`); return; }
     try {
-      const added = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })));
-      const all = [...files, ...added];
+      const added = await Promise.all(picked.map(async (f) => ({ name: f.name, text: decode(await f.arrayBuffer()) })));
+      const all = [...composer.current.files, ...added];
       const problem = fileProblem(all);
       setFileErr(problem ?? "");
       if (!problem) setFiles(all);
@@ -203,7 +215,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
           <button className="btn" style={{ width: "100%" }} onClick={() => { const c = newConvo(); setQuery(""); setConvos((cs) => [c, ...cs]); setActiveId(c.id); setPhoneMode(false); }}>
             + new chat
           </button>
-          {convos.length > 1 && <input className="input" style={{ width: "100%", marginTop: 8 }} type="search" placeholder="search chats" aria-label="Search chats"
+          {(convos.length > 1 || query) && <input className="input" style={{ width: "100%", marginTop: 8 }} type="search" placeholder="search chats" aria-label="Search chats"
             value={query} onChange={(e) => setQuery(e.target.value)} />}
         </div>
         <div style={{ overflowY: "auto", flex: 1 }}>
@@ -298,7 +310,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
           {(editAt >= 0 || files.length > 0 || fileErr) && (
             <div style={{ maxWidth: 820, margin: "0 auto 8px" }} className="row wrap">
               {editAt >= 0 && <span className="muted" style={{ fontSize: 12 }}>Editing: sending replaces this question and everything after it.{" "}
-                <button className="btn ghost sm" onClick={clearDraft}>cancel</button></span>}
+                <button className="btn ghost sm" onClick={putBack}>cancel</button></span>}
               {files.map((f, i) => (
                 <span key={i} className="chip">{f.name}
                   <button className="btn ghost sm" aria-label={`Remove ${f.name}`} onClick={() => setFiles((fs) => fs.filter((_, j) => j !== i))}>×</button></span>

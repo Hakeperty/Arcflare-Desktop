@@ -241,12 +241,16 @@ try {
   await press("copy");
   await chatCheck("copy an answer", `[...document.querySelectorAll("main button")].some((x) => x.textContent.trim() === "copied")`);
   const composer = `document.querySelector('main textarea[placeholder^="Load"], main textarea[placeholder^="Message"]')`;
+  await evaluate(`(() => { const e = ${composer}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, "half written"); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await press("edit");
   await chatCheck("edit a question", `${composer}.value === "Name a boat" && /Editing/.test(document.querySelector("main").textContent)`);
   await press("cancel");
+  await chatCheck("cancelling an edit brings back the message being written", `${composer}.value === "half written"`);
   await evaluate(`(() => { const d = new DataTransfer(); d.items.add(new File(["milk"], "list.txt")); ${composer}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d })); return true; })()`);
   await sleep(300);
-  await chatCheck("attach a dropped file", `!!document.querySelector('main [aria-label="Remove list.txt"]') && ${composer}.value === ""`);
+  await chatCheck("attach a dropped file", `!!document.querySelector('main [aria-label="Remove list.txt"]')`);
+  await press("+ new chat");
+  await chatCheck("an attached file stays out of other chats", `!document.querySelector('main [aria-label="Remove list.txt"]')`);
   await evaluate(`(() => { const e = document.querySelector('main input[type="search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, "vasa"); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await sleep(300);
   await chatCheck("search finds text inside a chat", `!!document.querySelector('main [aria-label="Delete Boats"]') && !document.querySelector('main [aria-label="Delete Bread"]')`);

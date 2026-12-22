@@ -10,7 +10,7 @@ export const MAX_FILE_CHARS = 200_000;
 
 /** Code fences longer than any run of backticks inside, so a file cannot end its own block. */
 function fenced(f: ChatFile): string {
-  const fence = "`".repeat(Math.max(2, ...[...f.text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
+  const fence = "`".repeat([...f.text.matchAll(/`+/g)].reduce((n, m) => Math.max(n, m[0].length), 2) + 1);
   return `File: ${f.name}\n${fence}\n${f.text.replace(/\n$/, "")}\n${fence}`;
 }
 
@@ -19,9 +19,14 @@ export function withFiles(t: Turn): string {
   return [...(t.files ?? []).map(fenced), t.content].filter(Boolean).join("\n\n");
 }
 
+/** A file's text. What is not UTF-8 is read as Windows-1252, which older Windows programs still write. */
+export function decode(bytes: ArrayBuffer): string {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
+}
+
 /** Why these files cannot be attached, or null. */
 export function fileProblem(files: ChatFile[]): string | null {
-  const binary = files.find((f) => f.text.includes("\0") || f.text.includes("\uFFFD"));
+  const binary = files.find((f) => /[\0-\x08\x0e-\x1a]/.test(f.text));
   if (binary) return `${binary.name} is not a text file. The chat reads text and code only.`;
   if (files.reduce((n, f) => n + f.text.length, 0) > MAX_FILE_CHARS) return "That is too much text for one message: the limit is 200,000 characters.";
   return null;
