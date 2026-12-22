@@ -1,7 +1,7 @@
 // Chat with the model on your GPU. Conversations are kept in this window's
 // storage; the model, the prompt and the replies never leave the machine.
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, on, rc, uid, type ChatMessage, type ContextUse, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
 import { Markdown } from "../ui/md";
 import { Meter, Progress, fmtCtx, EmptyState, pressable } from "../ui/kit";
@@ -10,8 +10,9 @@ import { Term } from "../ui/Term";
 import { createBatcher, createSpeedMeter } from "../lib/stream";
 import { startersFor } from "../lib/starters";
 import { currentUse } from "../lib/contextUse";
+import { fileProblem, matches, toMarkdown, withFiles, type ChatFile } from "../lib/chat";
 
-type Turn = ChatMessage & { id: string; reasoning?: string; tokPerSec?: number | null; use?: ContextUse; error?: string };
+type Turn = ChatMessage & { id: string; files?: ChatFile[]; reasoning?: string; tokPerSec?: number | null; use?: ContextUse; error?: string };
 type Convo = { id: string; title: string; system: string; turns: Turn[]; created: number };
 
 const STORE = "arcflare.chats";
@@ -21,7 +22,12 @@ function loadConvos(): Convo[] {
   try { const v = JSON.parse(localStorage.getItem(STORE) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 function saveConvos(c: Convo[]) {
-  try { localStorage.setItem(STORE, JSON.stringify(c.slice(0, 100))); } catch { /* storage full or blocked */ }
+  const keep = c.slice(0, 100);
+  try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch {
+    // Storage is full (about 5 million characters): the chats matter more than copies of files that are still on disk.
+    const slim = keep.map((x) => ({ ...x, turns: x.turns.map(({ files, ...t }) => (files ? { ...t, content: `[${files.map((f) => f.name).join(", ")}] ${t.content}`.trim() } : t)) }));
+    try { localStorage.setItem(STORE, JSON.stringify(slim)); } catch { /* storage blocked */ }
+  }
 }
 const newConvo = (): Convo => ({ id: uid(), title: "New chat", system: DEFAULT_SYSTEM, turns: [], created: Date.now() });
 
@@ -37,6 +43,11 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
   const [convos, setConvos] = useState<Convo[]>(() => { const c = loadConvos(); return c.length ? c : [newConvo()]; });
   const [activeId, setActiveId] = useState(() => convos[0].id);
   const [input, setInput] = useState("");
+  const [files, setFiles] = useState<ChatFile[]>([]);
+  const [fileErr, setFileErr] = useState("");
+  const [editing, setEditing] = useState<string | null>(null); // the id of the question being edited
+  const [query, setQuery] = useState("");
+  const filePicker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null); // requestId while streaming
   const [models, setModels] = useState<LocalModel[]>([]);
   const [pick, setPick] = useState("");
@@ -100,16 +111,15 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [convo.turns, active]);
 
-  async function send(text: string, history?: Turn[]) {
+  async function send(text: string, history?: Turn[], attached?: ChatFile[]) {
     const body = text.trim();
-    if (!body || busy) return;
+    if ((!body && !attached?.length) || busy) return;
     const base = history ?? convo.turns;
-    const user: Turn = { id: uid(), role: "user", content: body };
+    const user: Turn = { id: uid(), role: "user", content: body, ...(attached?.length ? { files: attached } : {}) };
     const reply: Turn = { id: uid(), role: "assistant", content: "" };
     const turns = [...base, user, reply];
-    const title = convo.turns.length === 0 ? body.slice(0, 48) : convo.title;
+    const title = base.length === 0 ? (body || attached![0].name).slice(0, 48) : convo.title;
     patch(convo.id, (c) => ({ ...c, title, turns }));
-    setInput("");
     const requestId = uid();
     streaming.current = { requestId, convoId: convo.id, turnId: reply.id };
     meter.current.reset();
@@ -118,7 +128,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     setBusy(requestId);
     const messages: ChatMessage[] = [
       ...(convo.system.trim() ? [{ role: "system" as const, content: convo.system }] : []),
-      ...[...base, user].map(({ role, content }) => ({ role, content })),
+      ...[...base, user].map((t) => ({ role: t.role, content: withFiles(t) })),
     ];
     try {
       const r = await api.chat(requestId, { messages });
@@ -140,7 +150,39 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     const lastUser = [...turns].reverse().find((t) => t.role === "user");
     if (!lastUser) return;
     const idx = turns.lastIndexOf(lastUser);
-    send(lastUser.content, turns.slice(0, idx));
+    send(lastUser.content, turns.slice(0, idx), lastUser.files);
+  }
+
+  const editAt = editing ? convo.turns.findIndex((t) => t.id === editing) : -1;
+  function submit() {
+    if (busy || (!input.trim() && !files.length)) return;
+    void send(input, editAt >= 0 ? convo.turns.slice(0, editAt) : undefined, files);
+    clearDraft();
+  }
+  function clearDraft() { setInput(""); setFiles([]); setFileErr(""); setEditing(null); }
+  // Stable, so the turns above a streaming reply are not rendered again.
+  const edit = useCallback((t: Turn) => { setEditing(t.id); setInput(t.content); setFiles(t.files ?? []); setFileErr(""); }, []);
+
+  async function attach(list: FileList) {
+    const picked = [...list];
+    // Checked by size first: reading a 20 GB model file into the page would end it.
+    const big = picked.find((f) => f.size > 1_000_000);
+    if (big) { setFileErr(`${big.name} is too large for a message.`); return; }
+    try {
+      const added = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })));
+      const all = [...files, ...added];
+      const problem = fileProblem(all);
+      setFileErr(problem ?? "");
+      if (!problem) setFiles(all);
+    } catch { setFileErr("That could not be read. Folders cannot be attached."); }
+  }
+
+  function saveChat() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([toMarkdown(convo)], { type: "text/markdown" }));
+    a.download = `${convo.title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "chat"}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }
 
   async function loadPicked() {
@@ -149,6 +191,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     try { await api.loadModel(pick); } catch (e) { setLoadErr((e as Error).message); }
   }
 
+  const shown = useMemo(() => (query ? convos.filter((c) => matches(c, query)) : convos), [convos, query]);
   const loadingNow = progress && !["loaded", "failed"].includes(progress.stage);
   const picked = useMemo(() => models.find((m) => m.id === pick), [models, pick]);
 
@@ -157,9 +200,11 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
       {/* conversations */}
       <aside style={{ width: 230, borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div style={{ padding: 10 }}>
-          <button className="btn" style={{ width: "100%" }} onClick={() => { const c = newConvo(); setConvos((cs) => [c, ...cs]); setActiveId(c.id); setPhoneMode(false); }}>
+          <button className="btn" style={{ width: "100%" }} onClick={() => { const c = newConvo(); setQuery(""); setConvos((cs) => [c, ...cs]); setActiveId(c.id); setPhoneMode(false); }}>
             + new chat
           </button>
+          {convos.length > 1 && <input className="input" style={{ width: "100%", marginTop: 8 }} type="search" placeholder="search chats" aria-label="Search chats"
+            value={query} onChange={(e) => setQuery(e.target.value)} />}
         </div>
         <div style={{ overflowY: "auto", flex: 1 }}>
           <div className={`nav${phoneMode ? " on" : ""}`} style={{ fontSize: 12 }} {...pressable(() => setPhoneMode(true))} title="The conversation your phone sees">
@@ -167,7 +212,8 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
             <span className="grow truncate">phone</span>
             {remote?.on && remote.clients > 0 && <span className="dim">{remote.clients}</span>}
           </div>
-          {convos.map((c) => (
+          {shown.length === 0 && <div className="dim" style={{ padding: "6px 14px", fontSize: 12 }}>No chat has that.</div>}
+          {shown.map((c) => (
             <div key={c.id} className={`nav${!phoneMode && c.id === convo.id ? " on" : ""}`} style={{ fontFamily: "var(--sans)", fontSize: 13 }}
               {...pressable(() => { setActiveId(c.id); setPhoneMode(false); })}>
               <span className="grow truncate">{c.title}</span>
@@ -183,7 +229,9 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
       {phoneMode && <PhoneConversation remote={remote} loaded={loaded} openPhone={openPhone} />}
 
       {/* conversation */}
-      <section style={{ flex: 1, minWidth: 0, display: phoneMode ? "none" : "flex", flexDirection: "column" }}>
+      <section style={{ flex: 1, minWidth: 0, display: phoneMode ? "none" : "flex", flexDirection: "column" }}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
+        onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void attach(e.dataTransfer.files); } }}>
         <div className="row wrap" style={{ padding: "10px 16px", borderBottom: "1px solid var(--border)", gap: 8 }}>
           <select className="select" style={{ maxWidth: 520, minWidth: 220, flex: "1 1 220px" }} value={pick} onChange={(e) => setPick(e.target.value)} disabled={!!loadingNow}>
             {models.length === 0 && <option value="">no models found</option>}
@@ -200,6 +248,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
           {arcName && <button className="chip ok" style={{ cursor: "pointer", background: "none" }} onClick={() => go("models")}
             title="This chat runs under an Arc's instructions. Anything in the system prompt box is added after them. Change it in Models → Arcs.">{arcName}</button>}
           <button className={`btn sm${showSystem ? " on" : ""}`} onClick={() => setShowSystem((v) => !v)}>{arcName ? "your additions" : "system prompt"}</button>
+          {convo.turns.length > 0 && <button className="btn sm" title="Save this chat as a Markdown file" onClick={saveChat} disabled={!!busy}>save</button>}
           {models.length === 0 && <button className="btn sm" onClick={() => go("models")}>get a model</button>}
         </div>
         {loadingNow && progress && (
@@ -240,21 +289,34 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
             )}
             {convo.turns.map((t, i) => {
               const live = busy !== null && i === convo.turns.length - 1;
-              return <TurnView key={t.id} t={t} streaming={live} rate={live ? liveRate : null} />;
+              return <TurnView key={t.id} t={t} streaming={live} rate={live ? liveRate : null} onEdit={busy ? undefined : edit} />;
             })}
           </div>
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", padding: "12px 16px" }}>
+          {(editAt >= 0 || files.length > 0 || fileErr) && (
+            <div style={{ maxWidth: 820, margin: "0 auto 8px" }} className="row wrap">
+              {editAt >= 0 && <span className="muted" style={{ fontSize: 12 }}>Editing: sending replaces this question and everything after it.{" "}
+                <button className="btn ghost sm" onClick={clearDraft}>cancel</button></span>}
+              {files.map((f, i) => (
+                <span key={i} className="chip">{f.name}
+                  <button className="btn ghost sm" aria-label={`Remove ${f.name}`} onClick={() => setFiles((fs) => fs.filter((_, j) => j !== i))}>×</button></span>
+              ))}
+              {fileErr && <span className="err">{fileErr}</span>}
+            </div>
+          )}
           <div style={{ maxWidth: 820, margin: "0 auto" }} className="row">
+            <input ref={filePicker} type="file" multiple hidden onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
             <textarea className="textarea grow" style={{ resize: "none" }} rows={Math.min(8, Math.max(2, input.split("\n").length))} value={input}
               placeholder={loaded ? "Message — Enter to send, Shift+Enter for a new line" : "Load a model to start"}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
             <div className="col" style={{ gap: 6 }}>
               {busy
                 ? <button className="btn danger" onClick={() => api.stopChat(busy)}>stop</button>
-                : <button className="btn primary" onClick={() => send(input)} disabled={!input.trim()}>send</button>}
+                : <button className="btn primary" onClick={submit} disabled={!input.trim() && !files.length}>send</button>}
+              <button className="btn sm ghost" title="Attach text or code files, or drop them on the chat" onClick={() => filePicker.current?.click()}>attach</button>
               {convo.turns.length > 0 && <button className="btn sm ghost" title="Ask the last question again" onClick={regenerate} disabled={!!busy}>retry</button>}
             </div>
           </div>
@@ -280,14 +342,19 @@ function ContextLine({ turns, loaded }: { turns: Turn[]; loaded: LoadedModel | n
 }
 
 // Memoised: while one reply streams, the turns above it are the same objects and are not rendered again.
-const TurnView = memo(function TurnView({ t, streaming, rate }: {
-  t: Turn; streaming: boolean; rate?: { tps: number | null; tokens: number } | null;
+const TurnView = memo(function TurnView({ t, streaming, rate, onEdit }: {
+  t: Turn; streaming: boolean; rate?: { tps: number | null; tokens: number } | null; onEdit?: (t: Turn) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   if (t.role === "user") {
     return (
-      <div style={{ alignSelf: "flex-end", maxWidth: "80%", background: "var(--surface-2)", border: "1px solid var(--border)", padding: "10px 14px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-        {t.content}
+      <div style={{ alignSelf: "flex-end", maxWidth: "80%", display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", padding: "10px 14px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {t.files?.map((f, i) => <div key={i} className="dim mono" style={{ fontSize: 12 }}>{f.name}</div>)}
+          {t.content}
+        </div>
+        {onEdit && <button className="btn ghost sm" title="Change this question and ask again from here" onClick={() => onEdit(t)}>edit</button>}
       </div>
     );
   }
@@ -308,7 +375,14 @@ const TurnView = memo(function TurnView({ t, streaming, rate }: {
           {rate.tps != null ? <>{rate.tps} <Term k="toks">tok/s</Term> · </> : null}{rate.tokens} tokens
         </div>
       )}
-      {!streaming && t.tokPerSec != null && <div className="dim mono" style={{ fontSize: 11, marginTop: 4 }}>{t.tokPerSec} <Term k="toks">tok/s</Term></div>}
+      {!streaming && t.content && (
+        <div className="row dim mono" style={{ fontSize: 11, marginTop: 4 }}>
+          <button className="btn ghost sm" title="Copy this answer" onClick={() => {
+            navigator.clipboard.writeText(t.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {});
+          }}>{copied ? "copied" : "copy"}</button>
+          {t.tokPerSec != null && <span>{t.tokPerSec} <Term k="toks">tok/s</Term></span>}
+        </div>
+      )}
     </div>
   );
 });

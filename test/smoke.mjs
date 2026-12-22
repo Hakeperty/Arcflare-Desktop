@@ -218,6 +218,38 @@ try {
     await checkView(v);
     if (v === "studio") for (const t of STUDIO_TABS) await checkStudioTab(t);
   }
+  // The chat's own buttons, on a saved chat: no model is needed for them.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  // Before the page's own code: the app saves its chats as it closes, over anything written earlier.
+  await send("Page.enable");
+  const seed = await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("arcflare.chats", JSON.stringify([
+    { id: "a", title: "Boats", system: "", created: 1, turns: [{ id: "1", role: "user", content: "Name a boat" }, { id: "2", role: "assistant", content: "Vasa" }] },
+    { id: "b", title: "Bread", system: "", created: 2, turns: [] }]))` });
+  await send("Page.reload");
+  await sleep(500);
+  await until(`document.querySelectorAll(".sidebar .nav").length >= ${VIEWS.length}`, "the sidebar after a reload");
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seed.identifier });
+  await clickNav("chat");
+  await until(viewOk("chat"), "the chat view");
+  // A real mouse click: copying needs one.
+  const press = async (label) => {
+    const at = await evaluate(`(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+    await sleep(300);
+  };
+  const chatCheck = async (name, expression) => { const ok = await evaluate(expression); results.push({ name: `chat › ${name}`, ok, errs: ok ? [] : [`${expression} is false`] }); };
+  await press("copy");
+  await chatCheck("copy an answer", `[...document.querySelectorAll("main button")].some((x) => x.textContent.trim() === "copied")`);
+  const composer = `document.querySelector('main textarea[placeholder^="Load"], main textarea[placeholder^="Message"]')`;
+  await press("edit");
+  await chatCheck("edit a question", `${composer}.value === "Name a boat" && /Editing/.test(document.querySelector("main").textContent)`);
+  await press("cancel");
+  await evaluate(`(() => { const d = new DataTransfer(); d.items.add(new File(["milk"], "list.txt")); ${composer}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d })); return true; })()`);
+  await sleep(300);
+  await chatCheck("attach a dropped file", `!!document.querySelector('main [aria-label="Remove list.txt"]') && ${composer}.value === ""`);
+  await evaluate(`(() => { const e = document.querySelector('main input[type="search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, "vasa"); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await sleep(300);
+  await chatCheck("search finds text inside a chat", `!!document.querySelector('main [aria-label="Delete Boats"]') && !document.querySelector('main [aria-label="Delete Bread"]')`);
   // The engine's own image model is one of the Image tab's choices, with its set-up button and sign-in note.
   await clickNav("studio");
   await checkStudioTab("image");
