@@ -8,7 +8,7 @@
 // folder, so it never sees or touches the real ~/.arcflare.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -32,6 +32,10 @@ const arcHome = join(tmp, "arcflare");
 for (const d of [home, arcHome, join(tmp, "appdata"), join(tmp, "config")]) mkdirSync(d, { recursive: true });
 // First-run setup already done, so the welcome flow doesn't cover the views.
 writeFileSync(join(arcHome, "config.json"), JSON.stringify({ setupDone: true }));
+// An empty folder that was picked for a game before, so the game tab can be used without a file dialog.
+const gameDir = join(tmp, "my-game");
+mkdirSync(gameDir);
+writeFileSync(join(arcHome, "desktop-game-folders.json"), JSON.stringify([gameDir]));
 
 const env = {
   ...process.env,
@@ -155,7 +159,7 @@ async function connect() {
 // --------------------------------------------------------------- views ----
 
 const VIEWS = ["home", "chat", "agent", "studio", "models", "harnesses", "jobs", "settings"];
-const STUDIO_TABS = ["image", "3d model", "speech", "video", "flow"];
+const STUDIO_TABS = ["image", "3d model", "speech", "video", "flow", "game"];
 const results = [];
 
 const clickNav = (label) => evaluate(`(() => {
@@ -233,7 +237,7 @@ try {
   await until(viewOk("chat"), "the chat view");
   // A real mouse click: copying needs one.
   const press = async (label) => {
-    const at = await evaluate(`(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const at = await evaluate(`(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.offsetParent && x.textContent.trim() === ${JSON.stringify(label)}); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
     await sleep(300);
   };
@@ -262,6 +266,47 @@ try {
   await sleep(300);
   const fluxOk = await evaluate(`(() => { const t = document.querySelector("main").textContent; const g = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === "generate"); return /set up \\(NVIDIA\\)/.test(t) && /sign in to Hugging Face/.test(t) && !/negative prompt/i.test(t) && !!g && g.disabled; })()`);
   results.push({ name: "studio › image › FLUX.1 schnell", ok: fluxOk, errs: fluxOk ? [] : ["the set-up button, sign-in note or disabled generate button is missing"] });
+  // A game is made in an empty folder, a level painted with the mouse, undone, painted again and saved.
+  await checkStudioTab("game");
+  const gameCheck = (name, ok, err) => results.push({ name: `studio › game › ${name}`, ok, errs: ok ? [] : [err] });
+  const gameButton = (label) => `[...document.querySelectorAll("main button")].find((x) => x.offsetParent && x.textContent.trim() === ${JSON.stringify(label)})`;
+  const levelRows = () => readFileSync(join(gameDir, "levels", "hill1.level"), "utf8").split("\n").slice(2);
+  await until(`!!${gameButton("my-game")}`, "the recent game folder");
+  await press("my-game");
+  await until(`!!${gameButton("start from Lanternfall")}`, "the offer to make a game");
+  await press("start from Lanternfall");
+  await until(`!!document.querySelector("canvas.game-canvas")`, "the level");
+  const cell = async (x, y) => {
+    const at = await evaluate(`(() => { const r = document.querySelector("canvas.game-canvas").getBoundingClientRect(); return [r.x + ${x} * 16 + 8, r.y + ${y} * 16 + 8]; })()`);
+    return { x: at[0], y: at[1] };
+  };
+  const stroke = async (from, to) => {
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...(await cell(...from)) });
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1, ...(await cell(...to)) });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...(await cell(...to)) });
+    await sleep(200);
+  };
+  await stroke([3, 2], [9, 2]);
+  await press("save");
+  gameCheck("paint a stroke and save it", levelRows()[2].startsWith("...#######.."), `the row is ${levelRows()[2]}`);
+  await press("undo");
+  await press("save");
+  gameCheck("undo takes back the whole stroke", /^\.+$/.test(levelRows()[2]), `the row is ${levelRows()[2]}`);
+  await stroke([5, 3], [5, 3]);
+  await clickNav("home");
+  await clickNav("studio");
+  await checkStudioTab("game");
+  await until(`!!${gameButton("save")}`, "the unsaved change after leaving the studio");
+  writeFileSync(join(gameDir, "levels", "hill1.level"), "level 1 1\n.\n");
+  await press("save");
+  await until(`!!${gameButton("save over them")}`, "the warning that the file changed");
+  gameCheck("a level changed elsewhere is not overwritten", readFileSync(join(gameDir, "levels", "hill1.level"), "utf8") === "level 1 1\n.\n", "it was overwritten");
+  await press("save over them");
+  gameCheck("an unsaved change outlives leaving the studio", levelRows()[3][5] === "#", `the row is ${levelRows()[3]}`);
+  await press("art.txt");
+  await until(`!!document.querySelector('canvas[aria-label^="Tile #"]')`, "the tile being drawn");
+  await press("main.arcp");
+  gameCheck("the program is shown as text", await evaluate(`document.querySelector(".game-text textarea").value.includes("fn main(")`), "the program text is missing");
   // Keyboard switching (Ctrl+1 → home) goes through the same state.
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");

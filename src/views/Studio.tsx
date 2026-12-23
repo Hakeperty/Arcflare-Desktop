@@ -1,4 +1,4 @@
-// The studio: image, 3D, speech, video and flows, one tab each, able to hand work to
+// The studio: image, 3D, speech, video, flows and games, one tab each, able to hand work to
 // each other — an image goes to 3D, a flow's mesh opens in the 3D editor.
 
 import { useState } from "react";
@@ -8,8 +8,9 @@ import { Model3DTab } from "./studio/Model3D";
 import { SpeechTab } from "./studio/SpeechTab";
 import { VideoTab } from "./studio/VideoTab";
 import { FlowTab } from "./studio/Flow";
+import { GameTab } from "./studio/GameTab";
 
-export type StudioTab = "image" | "3d" | "speech" | "video" | "flow";
+export type StudioTab = "image" | "3d" | "speech" | "video" | "flow" | "game";
 
 /** How tabs hand files to each other. */
 export type Handoff = {
@@ -32,7 +33,7 @@ export function Studio({ loaded }: { loaded: LoadedModel | null }) {
     go: setTab,
   };
 
-  const TABS: [StudioTab, string][] = [["image", "image"], ["3d", "3d model"], ["speech", "speech"], ["video", "video"], ["flow", "flow"]];
+  const TABS: [StudioTab, string][] = [["image", "image"], ["3d", "3d model"], ["speech", "speech"], ["video", "video"], ["flow", "flow"], ["game", "game"]];
 
   return (
     <div className="page flush">
@@ -50,6 +51,7 @@ export function Studio({ loaded }: { loaded: LoadedModel | null }) {
       <div style={{ flex: 1, minHeight: 0, display: tab === "speech" ? "flex" : "none" }}><SpeechTab /></div>
       <div style={{ flex: 1, minHeight: 0, display: tab === "video" ? "flex" : "none" }}><VideoTab /></div>
       <div style={{ flex: 1, minHeight: 0, display: tab === "flow" ? "flex" : "none" }}><FlowTab handoff={handoff} loaded={loaded} active={tab === "flow"} /></div>
+      <div style={{ flex: 1, minHeight: 0, display: tab === "game" ? "flex" : "none" }}><GameTab active={tab === "game"} /></div>
     </div>
   );
 }

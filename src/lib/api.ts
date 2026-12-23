@@ -101,7 +101,7 @@ export type GenModel = {
 
 export type Job = {
   id: string;
-  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine";
+  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine" | "game";
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
   stage: string;
@@ -161,7 +161,7 @@ export type ArcList = {
 
 export type Settings = {
   llamaServer: string; memoryProfile: string; studioVram: "auto" | "keep";
-  sdcpp: string; imageModelsDir: string; comfyUrl: string; genPython: string; stopServerOnQuit: boolean;
+  sdcpp: string; imageModelsDir: string; comfyUrl: string; genPython: string; arcproof: string; stopServerOnQuit: boolean;
   desktopUpdates: boolean;
   /** The agent's tool switches, shared with the `arcflare` command. */
   tools: AgentSwitches;
@@ -343,6 +343,21 @@ export type SessionTranscript = { source: SessionSource; id: string; folder: str
 export const sessions = {
   list: () => call<SessionSummary[]>("sessions:list"),
   read: (source: SessionSource, id: string) => call<SessionTranscript>("sessions:read", source, id),
+};
+
+export type GameFolder = { folder: string; files: Record<string, string> };
+export type GameProblem = { file: string | null; line: number; column: number; code: string; text: string; hint: string; example: string };
+export type GameCheck = { proven: boolean; problems: GameProblem[] };
+
+export const game = {
+  recent: () => call<string[]>("game:recent"),
+  open: (folder: string) => call<GameFolder>("game:open", folder),
+  make: (folder: string, kind: "lanternfall" | "first") => call<GameFolder>("game:make", folder, kind),
+  /** `before` is what the file held when it was read (null: new); leave it out to write over whatever is there. */
+  write: (folder: string, name: string, text: string, before?: string | null) => call<void>("game:write", folder, name, text, before),
+  /** Both are jobs whose result is a GameCheck. */
+  check: (folder: string) => call<Job>("game:check", folder),
+  play: (folder: string, level: string) => call<Job>("game:play", folder, level),
 };
 
 export const agent = {

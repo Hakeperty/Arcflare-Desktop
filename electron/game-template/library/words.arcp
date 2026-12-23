@@ -1,0 +1,85 @@
+// Reading lines of text: words and numbers with spaces between them.
+
+// The end of the line that `at` is in: the place of its \n, or `size`.
+fn line_end(data: [u8], size: u64, at: u64) -> (r: u64)
+  requires at <= size and size <= data.len
+  ensures at <= r and r <= size
+{
+  let mut k = at;
+  while k < size and data[k] != 10
+    invariant at <= k and k <= size
+    decreases size - k
+  { k += 1; }
+  return k;
+}
+
+// Where the next line starts, or `size`.
+fn next_line(data: [u8], size: u64, at: u64) -> (r: u64)
+  requires at <= size and size <= data.len
+  ensures at <= r and r <= size
+  ensures at < size implies at < r
+{
+  let end = line_end(data, size, at);
+  if end < size { return end + 1; }
+  return end;
+}
+
+// Where the word at or behind `at` starts, or `end`.
+fn word_start(data: [u8], at: u64, end: u64) -> (r: u64)
+  requires at <= end and end <= data.len
+  ensures at <= r and r <= end
+{
+  let mut k = at;
+  while k < end and data[k] == 32
+    invariant at <= k and k <= end
+    decreases end - k
+  { k += 1; }
+  return k;
+}
+
+// Where it ends.
+fn word_end(data: [u8], at: u64, end: u64) -> (r: u64)
+  requires at <= end and end <= data.len
+  ensures at <= r and r <= end
+{
+  let mut k = at;
+  while k < end and data[k] != 32
+    invariant at <= k and k <= end
+    decreases end - k
+  { k += 1; }
+  return k;
+}
+
+// Is data[from..to] exactly this word?
+fn is(data: [u8], from: u64, to: u64, word: [u8]) -> (r: bool)
+  requires from <= to and to <= data.len
+{
+  if to - from != word.len { return false; }
+  let mut k = 0;
+  while k < word.len
+    invariant k <= word.len
+    decreases word.len - k
+  { if data[from + k] != word[k] { return false; } k += 1; }
+  return true;
+}
+
+// The number that data[from..to] is, in digits. -1 when it is none, or above 9,999,999.
+fn number_in(data: [u8], from: u64, to: u64) -> (r: i32)
+  requires from <= to and to <= data.len
+  ensures -1 <= r and r <= 9_999_999
+{
+  if from == to { return -1; }
+  let mut n: i32 = 0;
+  let mut k = from;
+  while k < to
+    invariant from <= k
+    invariant 0 <= n and n <= 9_999_999
+    decreases to - k
+  {
+    let c = data[k];
+    if c < 48 or c > 57 or n > 999_999 { return -1; }
+    n = n * 10 + (c - 48) as i32;
+    k += 1;
+  }
+  return n;
+}

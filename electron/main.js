@@ -18,6 +18,7 @@ const remote = require("./remote")(eng);
 const agents = require("./agent")(eng);
 const savedSessions = require("./sessions");
 const { writeExport } = require("./files");
+const game = require("./game");
 const { applyPatch } = require("./settings");
 const updater = require("./updater")({
   send: (ch, p) => send(ch, p),
@@ -176,6 +177,7 @@ handle("settings:get", () => {
     imageModelsDir: c.imageModelsDir || "",
     comfyUrl: c.comfyUrl || "http://127.0.0.1:8188",
     genPython: c.genPython || "",
+    arcproof: c.arcproof || "",
     stopServerOnQuit: c.stopServerOnQuit !== false,
     desktopUpdates: c.desktopUpdates !== false,
     // The agent's three tool switches. The CLI reads and writes the same three
@@ -212,14 +214,17 @@ handle("rc:clear", () => remote.clear());
 // Folders picked for the agent are remembered, so they reopen without the
 // dialog after a restart; anything else has to come through the picker.
 const RECENT = path.join(serve.HOME, "desktop-agent-folders.json");
-function recentFolders() { try { return JSON.parse(fs.readFileSync(RECENT, "utf8")).filter((x) => typeof x === "string"); } catch { return []; } }
+function recentFolders(file = RECENT) { try { return JSON.parse(fs.readFileSync(file, "utf8")).filter((x) => typeof x === "string"); } catch { return []; } }
+function rememberFolder(dir, file = RECENT) {
+  const list = [dir, ...recentFolders(file).filter((f) => f !== dir)].slice(0, 8);
+  try { fs.mkdirSync(serve.HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify(list, null, 2)); } catch { /* not fatal */ }
+}
 handle("agent:recent", () => recentFolders().filter((f) => fs.existsSync(f)));
 handle("agent:open", (folder, opts) => {
   const dir = path.resolve(String(folder || ""));
   if (!granted.has(dir) && !recentFolders().includes(dir)) throw new Error("pick the folder with the folder button");
   const r = agents.open(dir, opts || {});
-  const list = [dir, ...recentFolders().filter((f) => f !== dir)].slice(0, 8);
-  try { fs.mkdirSync(serve.HOME, { recursive: true }); fs.writeFileSync(RECENT, JSON.stringify(list, null, 2)); } catch { /* not fatal */ }
+  rememberFolder(dir);
   return r;
 });
 // Every session on this computer, read-only: the app's live ones, then the saved
@@ -288,6 +293,35 @@ handle("image:generate", (opts = {}) => {
   return eng.studioJob("image", `Image · ${path.basename(opts.model || "")}`, (o) => image.sdGenerate(c, { ...opts, out }, o), needGb);
 });
 handle("comfy:status", () => image.comfyStatus(serve.loadConfig().comfyUrl || "http://127.0.0.1:8188"));
+
+// The game tab, on a folder the person picked (see game.js). As for the agent, picked folders are remembered.
+const GAMES = path.join(serve.HOME, "desktop-game-folders.json");
+function gameFolder(folder) {
+  const dir = path.resolve(String(folder || ""));
+  if (!granted.has(dir) && !recentFolders(GAMES).includes(dir)) throw new Error("pick the folder with the folder button");
+  return dir;
+}
+function compiler() {
+  const p = game.findCompiler(serve.loadConfig(), serve.HOME);
+  if (!p) throw new Error("the ArcProof compiler was not found: choose it in Settings, under studio");
+  return p;
+}
+handle("game:recent", () => recentFolders(GAMES).filter((f) => fs.existsSync(f)));
+handle("game:open", (folder) => {
+  const r = game.readGame(gameFolder(folder));
+  rememberFolder(r.folder, GAMES);
+  return r;
+});
+handle("game:make", (folder, kind) => game.makeGame(gameFolder(folder), kind));
+handle("game:write", (folder, name, text, before) => game.writeGame(gameFolder(folder), name, text, before));
+handle("game:check", (folder) => {
+  const dir = gameFolder(folder), arc = compiler();
+  return eng.studioJob("game", `Check · ${path.basename(dir)}`, (o) => { o.onEvent({ event: "stage", stage: "proving" }); return game.check(arc, dir, o.signal); }, null);
+});
+handle("game:play", (folder, level) => {
+  const dir = gameFolder(folder), arc = compiler();
+  return eng.studioJob("game", `Play · ${path.basename(dir)}`, (o) => game.play(arc, dir, level, o.signal, (stage) => o.onEvent({ event: "stage", stage })), null);
+});
 
 handle("jobs:list", () => eng.jobs());
 handle("jobs:cancel", (id) => eng.cancelJob(id));

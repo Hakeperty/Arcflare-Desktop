@@ -15,6 +15,7 @@ const CHANNELS = new Set([
   "gen:status", "gen:setup", "gen:3d", "gen:tts", "gen:video",
   "image:models", "image:generate", "comfy:status",
   "jobs:list", "jobs:cancel",
+  "game:recent", "game:open", "game:make", "game:write", "game:check", "game:play",
   "hub:catalogue", "hub:install",
   "arcs:list", "arcs:use", "arcs:install",
   "store:list", "store:skillAdd", "store:skillRemove", "store:mcpAdd", "store:mcpRemove", "skills:list", "skills:set",

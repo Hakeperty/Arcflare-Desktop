@@ -1,6 +1,6 @@
 // What the renderer may change in the shared config.json, checked here so it can be tested without Electron.
 
-const STRINGS = ["llamaServer", "memoryProfile", "studioVram", "sdcpp", "imageModelsDir", "comfyUrl", "genPython"];
+const STRINGS = ["llamaServer", "memoryProfile", "studioVram", "sdcpp", "imageModelsDir", "comfyUrl", "genPython", "arcproof"];
 const FLAGS = ["stopServerOnQuit", "desktopUpdates", "setupDone", "machine", "desktop", "web"];
 const CHOICES = { studioVram: ["auto", "keep"] };
 

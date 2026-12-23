@@ -1,0 +1,330 @@
+// The files of a game: colors, tiles, sprites and levels, as text that people, the editor and programs can write.
+//
+//   colors 2            then a line for each: its letter, red, green, blue
+//   tile # solid        the sign it has in a level, and what it is; then 8 lines of 8 letters
+//   sprite hero 2 12 16 name, pictures, width, height; then the pictures below each other
+//   level 64 18         width and height; then its lines
+//
+// Empty lines and lines with // stand between the parts. A dot is see-through. What a tile is: none solid ledge hurts take start goal
+// walker. A file that is not right is refused with its line, and nothing in a file can make a program read or write outside an array.
+use "numbers.arcp";
+use "bodies.arcp";
+use "draw.arcp";
+use "words.arcp";
+
+const SPRITES = 64;
+const NAME = 16;
+
+// Places in `info`.
+const LEVEL_WIDTH = 0;
+const LEVEL_HEIGHT = 1;
+const SPRITE_COUNT = 2;
+const ART_USED = 3;
+const FAULT_LINE = 4;
+const FAULT = 5;
+
+// Remembers what is wrong. A place in a file is 0 or more; this is below 0 and has the place in it.
+fn wrong(mut info: [i32; 8], reason: i32, at: u64) -> (r: i64)
+  requires at <= 1_000_000_000
+  ensures r < 0 and r == -1 - at
+{ info[FAULT] = reason; return -1 - (at as i64); }
+
+fn is_letter(c: u8) -> (r: bool) = 33 <= c and c <= 126;
+
+// Copies `lines` lines of exactly `w` letters to to[start], to[start + step] and so on. Gives the place behind them.
+fn read_lines(data: [u8], size: u64, at: u64, w: u64, lines: u64, mut to: [u8], start: u64, step: u64, mut info: [i32; 8]) -> (r: i64)
+  requires at <= size and size <= data.len and size <= 1_000_000_000
+  requires 1 <= w and w <= step and step <= 256 and lines <= 4096 and start + lines * step <= to.len
+  ensures r <= size
+  ensures r >= 0 implies at <= r
+{
+  let mut from = at;
+  let mut line = 0;
+  let mut place = start;
+  while line < lines
+    invariant at <= from and from <= size
+    invariant line <= lines
+    invariant place == start + line * step
+    decreases lines - line
+  {
+    let end = line_end(data, size, from);
+    if end - from != w { let bad = wrong(mut info, 4, from); return bad; }
+    let mut k = 0;
+    while k < w
+      invariant k <= w
+      decreases w - k
+    {
+      let c = data[from + k];
+      if not is_letter(c) { let bad = wrong(mut info, 5, from); return bad; }
+      to[place + k] = c;
+      k += 1;
+    }
+    from = next_line(data, size, from);
+    place += step;
+    line += 1;
+  }
+  return from as i64;
+}
+
+// The number of the word that starts at or behind `at`.
+fn number_from(data: [u8], at: u64, end: u64) -> (r: i32)
+  requires at <= end and end <= data.len
+  ensures -1 <= r and r <= 9_999_999
+{ let from = word_start(data, at, end); return number_in(data, from, word_end(data, from, end)); }
+
+// The place behind that word.
+fn after_word(data: [u8], at: u64, end: u64) -> (r: u64)
+  requires at <= end and end <= data.len
+  ensures at <= r and r <= end
+{ return word_end(data, word_start(data, at, end), end); }
+
+fn read_colors(data: [u8], size: u64, at: u64, count: i32, mut colors: [u32; 256], mut info: [i32; 8]) -> (r: i64)
+  requires at <= size and size <= data.len and size <= 1_000_000_000
+  ensures r <= size
+  ensures r >= 0 implies at <= r
+{
+  let mut from = at;
+  let mut k = 0;
+  while k < count
+    invariant at <= from and from <= size
+    decreases count - k
+  {
+    let end = line_end(data, size, from);
+    let one = after_word(data, from, end);
+    let two = after_word(data, one, end);
+    let three = after_word(data, two, end);
+    let red = number_from(data, one, end);
+    let green = number_from(data, two, end);
+    let blue = number_from(data, three, end);
+    if one != from + 1 or red < 0 or green < 0 or blue < 0 or red > 255 or green > 255 or blue > 255 { let bad = wrong(mut info, 3, from); return bad; }
+    let c = data[from];
+    if not is_letter(c) or c == CLEAR { let bad = wrong(mut info, 3, from); return bad; }
+    colors[c] = (red * 65536 + green * 256 + blue) as u32;
+    from = next_line(data, size, from);
+    k += 1;
+  }
+  return from as i64;
+}
+
+fn rule_of(data: [u8], from: u64, to: u64) -> (r: i32)
+  requires from <= to and to <= data.len
+  ensures -1 <= r and r <= WALKER
+{
+  if is(data, from, to, "none") { return NONE; }
+  if is(data, from, to, "solid") { return SOLID; }
+  if is(data, from, to, "ledge") { return LEDGE; }
+  if is(data, from, to, "hurts") { return HURTS; }
+  if is(data, from, to, "take") { return TAKE; }
+  if is(data, from, to, "start") { return START; }
+  if is(data, from, to, "goal") { return GOAL; }
+  if is(data, from, to, "walker") { return WALKER; }
+  return -1;
+}
+
+fn read_tile(data: [u8], size: u64, at: u64, more: u64, end: u64, mut tiles: [u8; SIGNS * 64], mut rules: [u8; SIGNS], mut info: [i32; 8]) -> (r: i64)
+  requires at <= more and more <= end and end <= size and size <= data.len and size <= 1_000_000_000
+  ensures r <= size
+  ensures r >= 0 implies at <= r
+{
+  let from = word_start(data, more, end);
+  let to = word_end(data, from, end);
+  let word = word_start(data, to, end);
+  let rule = rule_of(data, word, word_end(data, word, end));
+  if to - from != 1 or rule < 0 { let bad = wrong(mut info, 6, at); return bad; }
+  let sign = data[from];
+  if not is_letter(sign) or sign == CLEAR { let bad = wrong(mut info, 6, at); return bad; }
+  rules[sign] = rule as u8;
+  let r = read_lines(data, size, next_line(data, size, at), 8, 8, mut tiles, sign as u64 * 64, 8, mut info);
+  return r;
+}
+
+fn keep_name(data: [u8], from: u64, to: u64, mut names: [u8; SPRITES * NAME], which: i32)
+  requires from <= to and to <= data.len and to - from <= NAME and 0 <= which and which < SPRITES
+{
+  let mut k = 0;
+  while k < NAME
+    invariant k <= NAME
+    decreases NAME - k
+  { names[which as u64 * NAME + k] = if from + k < to { data[from + k] } else { 0 }; k += 1; }
+}
+
+// `sheet` has four numbers for each sprite: pictures, width, height, and where it starts in `art`.
+fn read_sprite(data: [u8], size: u64, at: u64, more: u64, end: u64, mut art: [u8; ART], mut sheet: [i32; SPRITES * 4], mut names: [u8; SPRITES * NAME], mut info: [i32; 8]) -> (r: i64)
+  requires at <= more and more <= end and end <= size and size <= data.len and size <= 1_000_000_000
+  ensures r <= size
+  ensures r >= 0 implies at <= r
+{
+  let from = word_start(data, more, end);
+  let to = word_end(data, from, end);
+  let second = after_word(data, to, end);
+  let third = after_word(data, second, end);
+  let frames = number_from(data, to, end);
+  let w = number_from(data, second, end);
+  let h = number_from(data, third, end);
+  if from == to or to - from > NAME or frames < 1 or frames > 64 or w < 1 or w > 64 or h < 1 or h > 64 { let bad = wrong(mut info, 7, at); return bad; }
+  let which = info[SPRITE_COUNT];
+  let start = info[ART_USED];
+  if which < 0 or which >= SPRITES or start < 0 or start > ART or frames * h * w > ART - start { let bad = wrong(mut info, 8, at); return bad; }
+  keep_name(data, from, to, mut names, which);
+  sheet[which * 4] = frames;
+  sheet[which * 4 + 1] = w;
+  sheet[which * 4 + 2] = h;
+  sheet[which * 4 + 3] = start;
+  info[SPRITE_COUNT] = which + 1;
+  info[ART_USED] = start + frames * h * w;
+  let r = read_lines(data, size, next_line(data, size, at), w as u64, (frames * h) as u64, mut art, start as u64, w as u64, mut info);
+  return r;
+}
+
+fn read_level(data: [u8], size: u64, at: u64, more: u64, end: u64, mut level: [u8; CELLS], mut info: [i32; 8]) -> (r: i64)
+  requires at <= more and more <= end and end <= size and size <= data.len and size <= 1_000_000_000
+  ensures r <= size
+  ensures r >= 0 implies at <= r
+{
+  let w = number_from(data, more, end);
+  let h = number_from(data, after_word(data, more, end), end);
+  if w < 1 or w > COLUMNS or h < 1 or h > ROWS { let bad = wrong(mut info, 9, at); return bad; }
+  let mut k = 0;
+  while k < CELLS invariant 0 <= k decreases CELLS - k { level[k] = CLEAR; k += 1; }
+  info[LEVEL_WIDTH] = w;
+  info[LEVEL_HEIGHT] = h;
+  let r = read_lines(data, size, next_line(data, size, at), w as u64, h as u64, mut level, 0, COLUMNS, mut info);
+  return r;
+}
+
+// Reads all parts of data[0..size]. False when something is wrong: then `info` says what, and in which line. More files can follow.
+fn load(data: [u8], size: u64, mut colors: [u32; 256], mut tiles: [u8; SIGNS * 64], mut rules: [u8; SIGNS], mut art: [u8; ART], mut sheet: [i32; SPRITES * 4],
+        mut names: [u8; SPRITES * NAME], mut level: [u8; CELLS], mut info: [i32; 8]) -> (r: bool)
+  requires size <= data.len and size <= 1_000_000_000
+{
+  let mut at = 0;
+  while at < size
+    invariant at <= size
+    decreases size - at
+  {
+    let end = line_end(data, size, at);
+    let from = word_start(data, at, end);
+    let to = word_end(data, from, end);
+    let mut next = next_line(data, size, at) as i64;
+    if from == to or data[from] == 47 {
+    } else if is(data, from, to, "colors") {
+      next = read_colors(data, size, next as u64, number_from(data, to, end), mut colors, mut info);
+    } else if is(data, from, to, "tile") {
+      next = read_tile(data, size, at, to, end, mut tiles, mut rules, mut info);
+    } else if is(data, from, to, "sprite") {
+      next = read_sprite(data, size, at, to, end, mut art, mut sheet, mut names, mut info);
+    } else if is(data, from, to, "level") {
+      next = read_level(data, size, at, to, end, mut level, mut info);
+    } else {
+      next = wrong(mut info, 2, at);
+    }
+    if next <= at as i64 {
+      let bad = if next < 0 { -1 - next } else { at as i64 };
+      info[FAULT_LINE] = line_number(data, size, bad as u64);
+      return false;
+    }
+    at = next as u64;
+  }
+  return true;
+}
+
+fn line_number(data: [u8], size: u64, at: u64) -> (r: i32)
+  requires size <= data.len and size <= 1_000_000_000
+  ensures 1 <= r
+{
+  let mut n: i32 = 1;
+  let mut k = 0;
+  while k < size and k < at
+    invariant k <= size
+    invariant 1 <= n and n <= k + 1
+    decreases size - k
+  { if data[k] == 10 { n += 1; } k += 1; }
+  return n;
+}
+
+// Which sprite has this name, or -1.
+fn sprite_named(names: [u8; SPRITES * NAME], name: [u8]) -> (r: i32)
+  requires name.len <= NAME
+  ensures -1 <= r and r < SPRITES
+{
+  let mut which = 0;
+  while which < SPRITES
+    invariant 0 <= which
+    decreases SPRITES - which
+  {
+    let mut same = true;
+    let mut k = 0;
+    while k < NAME
+      invariant 0 <= k
+      decreases NAME - k
+    {
+      let c = if k as u64 < name.len { name[k] } else { 0 };
+      if names[which * NAME + k] != c { same = false; }
+      k += 1;
+    }
+    if same { return which; }
+    which += 1;
+  }
+  return -1;
+}
+
+// One picture of a sprite, with its left top at (x, y). Pictures after the last one start again from the first. No sprite draws nothing.
+fn sprite(mut screen: [u8; PIXELS], art: [u8; ART], sheet: [i32; SPRITES * 4], which: i32, frame: i32, x: i32, y: i32, mirror: bool)
+  requires -FAR <= x <= FAR and -FAR <= y <= FAR and 0 <= frame
+{
+  if 0 <= which and which < SPRITES {
+    let frames = sheet[which * 4];
+    let w = sheet[which * 4 + 1];
+    let h = sheet[which * 4 + 2];
+    let start = sheet[which * 4 + 3];
+    if 1 <= frames and frames <= 64 and 1 <= w and w <= 64 and 1 <= h and h <= 64 and 0 <= start and start <= ART {
+      let size = between(w * h, 1, 4096);
+      let nth = between(frame % frames, 0, 63);
+      let from = start + nth * size;
+      if from <= ART - size { picture(mut screen, art, from, x, y, w, h, mirror); }
+    }
+  }
+}
+
+// What each cell of the level is.
+fn make_map(level: [u8; CELLS], rules: [u8; SIGNS], mut map: [u8; CELLS])
+{
+  let mut c = 0;
+  while c < CELLS invariant 0 <= c decreases CELLS - c { map[c] = rules[level[c] % SIGNS]; c += 1; }
+}
+
+// Takes the first cell of this kind out of the map and the level, for things that move or are taken. Gives the cell, or -1.
+fn take_cell(mut map: [u8; CELLS], mut level: [u8; CELLS], kind: u8) -> (cell: i32)
+  ensures -1 <= cell and cell < CELLS
+{
+  let mut c = 0;
+  while c < CELLS
+    invariant 0 <= c
+    decreases CELLS - c
+  {
+    if map[c] == kind { map[c] = NONE; level[c] = CLEAR; return c; }
+    c += 1;
+  }
+  return -1;
+}
+
+// What `info[FAULT]` means.
+fn fault_text(reason: i32) -> (r: [u8; 80]) {
+  let mut r = [0u8; 80];
+  if reason == 2 { put(mut r, "a part starts with colors, tile, sprite or level"); }
+  if reason == 3 { put(mut r, "a color is a letter and three numbers up to 255"); }
+  if reason == 4 { put(mut r, "this line has to be exactly as wide as the part says"); }
+  if reason == 5 { put(mut r, "this line has a space or a letter that is not in ASCII"); }
+  if reason == 6 { put(mut r, "a tile is a sign and one of: none solid ledge hurts take start goal walker"); }
+  if reason == 7 { put(mut r, "a sprite is a name of up to 16 letters and three numbers from 1 to 64"); }
+  if reason == 8 { put(mut r, "there is no room for more sprites"); }
+  if reason == 9 { put(mut r, "a level is at most 256 wide and 64 high"); }
+  return r;
+}
+
+fn put(mut to: [u8; 80], words: [u8])
+  requires words.len <= 80
+{
+  let mut k = 0;
+  while k < words.len invariant k <= words.len decreases words.len - k { to[k] = words[k]; k += 1; }
+}

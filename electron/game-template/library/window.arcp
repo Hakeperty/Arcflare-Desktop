@@ -1,0 +1,504 @@
+// A window with one picture in it, keys and a mouse, over the X11 protocol. Everything here is proven; what is trusted is only connect,
+// send_bytes, receive_bytes, wait_until and read_file. The window system scales the picture (its extension RENDER does that), so a frame costs
+// the same whatever the size of the window is.
+//
+//   let mut w = [0i64; WINDOW];            what is known about the window
+//   let mut inbox = [0u8; WIRE_INBOX];   what the window system said and nobody has read yet
+//   let mut outbox = [0u8; WINDOW_OUTBOX];
+//   let mut keys = [0u8; 256];             for each key: 1 it is down, 2 it went down since `window_events` was called before, 3 both
+//   let failed = open_window(mut w, mut inbox, mut outbox, "title", 320, 180);     0, or below 0 why there is no window
+//   window_events(mut w, mut inbox, mut keys);                     then w[WINDOW_OPEN] is 0 when it was closed
+//   let sent = show_window(mut w, mut outbox, pixels, colors);     one byte for each pixel, and 256 colors as red * 65536 + green * 256 + blue
+
+use "wire.arcp";
+
+const WINDOW = WIRE;
+const WINDOW_OUTBOX = 262144;
+
+const WINDOW_OPEN = 1;
+const WINDOW_WIDTH = 2;    // of the picture
+const WINDOW_HEIGHT = 3;
+const WINDOW_WIDE = 4;     // of the window now
+const WINDOW_HIGH = 5;
+const WINDOW_FOCUS = 6;    // 1 when the keys go to it
+const WINDOW_MOUSE_X = 7;  // in pixels of the picture, -1 when it is beside it
+const WINDOW_MOUSE_Y = 8;
+const WINDOW_BUTTONS = 9;  // 1 left, 2 middle, 4 right, and 8, 16, 32 when they went down since the call before
+const WINDOW_RENDER = 11;  // the number of the extension
+const WINDOW_FIRST = 12;   // the first number for things of our own: + 0 window, 1 picture in memory, 2 its pen, 3 and 4 both for RENDER
+const WINDOW_CLOSES = 13;  // the word that means "somebody wants to close it"
+const WINDOW_SCALE = 14;   // the scale that the window system knows, 0 before the first frame
+const WINDOW_WRONG = 15;   // the last error that the window system told: 65536 * request + its number
+const WINDOW_AT_X = 16;    // where the picture is in the window
+const WINDOW_AT_Y = 17;
+
+// Why there is no window, beside the numbers of the system and those of wire.arcp.
+const NO_DISPLAY = -5001;  // DISPLAY is not there, or does not name a window system of this computer
+const NOT_ALLOWED = -5003; // the window system says no
+const NOT_THIS_ONE = -5004; // it has no RENDER, or no picture with 24 bits for each pixel, or its answer is not understood
+
+// Wait for the answer to a question. Its size, or below 0. It stays at the start of the inbox. Only while there is no window yet, so nothing
+// else that comes is needed.
+fn window_answer(mut w: [i64; WINDOW], mut inbox: [u8; WIRE_INBOX]) -> (size: i64)
+  ensures size <= 17179869212
+{
+  let mut others: u64 = 0;
+  while others < 1000
+    decreases 1000 - others
+  {
+    others += 1;
+    let failed = wait_for(mut w, mut inbox, 32);
+    if failed < 0 { return failed; }
+    let kind = byte_or_0(inbox, 0);
+    if kind == 0 { return NOT_THIS_ONE; }
+    if kind == 1 {
+      let size = 32 + 4 * bytes4(inbox, 4);
+      let more = wait_for(mut w, mut inbox, size);
+      if more < 0 { return more; }
+      return size as i64;
+    }
+    have_read(mut w, mut inbox, 32);
+  }
+  return NO_ANSWER;
+}
+
+// Two bytes, the highest first, as the file with the words has them.
+fn high2(b: [u8], at: u64) -> (r: u64)
+  ensures r <= 65535
+{
+  return byte_or_0(b, at) * 256 + (if at < 1000000000 { byte_or_0(b, at + 1) } else { 0 });
+}
+
+// Where in the file with the words the one for this window system starts, 16 bytes, or `size`. all[from..to] is its number.
+// Each entry: 2 bytes for the kind of address, and four texts with their lengths in front: address, number, name, word.
+fn window_word(file: [u8], size: u64, all: [u8], from: u64, to: u64) -> (r: u64)
+  requires size <= file.len and size <= 65536 and from <= to and to <= all.len
+  ensures r <= size
+{
+  let mut at: u64 = 0;
+  while at < size
+    decreases size - at
+  {
+    let number = at + 4 + high2(file, at + 2);
+    let many = high2(file, number);
+    let name = number + 2 + many;
+    let word = name + 2 + high2(file, name);
+    let long = high2(file, word);
+    let mut mine = many == 0 or many == to - from;
+    let mut i: u64 = 0;
+    while mine and i < many and i < to - from
+      invariant from <= to and to <= all.len
+      decreases to - from - i
+    {
+      if byte_or_0(file, number + 2 + i) != all[from + i] as u64 { mine = false; }
+      i += 1;
+    }
+    if mine and long == 16 and stands_at(file, size, name + 2, "MIT-MAGIC-COOKIE-1") and word + 18 <= size { return word + 2; }
+    at = word + 2 + long;
+  }
+  return size;
+}
+
+// The whole of what opens a connection: DISPLAY, the word, and the first question. 0, and the answer stands in the inbox.
+fn window_connect(mut w: [i64; WINDOW], mut inbox: [u8; WIRE_INBOX], mut out: [u8; WINDOW_OUTBOX]) -> (failed: i64)
+  ensures failed <= 0
+{
+  let mut all = [0u8; 262144];
+  let mut size: i64 = 0;
+  all, size = read_file("/proc/self/environ");
+  if size < 0 { return NO_DISPLAY; }
+  let end = size as u64;
+  // `:0`, `:0.0` or `unix:0`.
+  let mut from = variable(all, end, "DISPLAY=");
+  if stands_at(all, end, from, "unix") { from += 4; }
+  if not stands_at(all, end, from, ":") { return NO_DISPLAY; }
+  from += 1;
+  let mut to = from;
+  while to < end and to - from < 5 and byte_or_0(all, to) >= 48 and byte_or_0(all, to) <= 57
+    invariant from <= to and to <= end
+    decreases end - to
+  { to += 1; }
+  if to == from { return NO_DISPLAY; }
+  let mut path = [0u8; 108];
+  let start = "/tmp/.X11-unix/X";
+  let mut i: u64 = 0;
+  while i < 16
+    decreases 16 - i
+  { path[i] = start[i]; i += 1; }
+  i = 0;
+  while i < to - from and i < 5
+    invariant from <= to and to <= end and end <= all.len
+    decreases 5 - i
+  { path[16 + i] = all[from + i]; i += 1; }
+  let c = connect(path);
+  if c < 0 { return c as i64; }
+  w[WIRE_SOCKET] = c as i64;
+
+  // The word that lets us in stands in a file. Without one we ask without a word.
+  let mut file = [0u8; 65536];
+  let mut long: i64 = 0;
+  let mut name = [0u8; 4096];
+  let mut there = variable(all, end, "XAUTHORITY=");
+  let own = there < end;
+  if not own { there = variable(all, end, "HOME="); }
+  let there_end = next_zero(all, end, there);
+  if there < there_end and there_end - there < 4000 {
+    i = 0;
+    while i < there_end - there and i < 4000
+      invariant there <= there_end and there_end <= all.len
+      invariant i <= 4000
+      decreases 4000 - i
+    { name[i] = all[there + i]; i += 1; }
+    if not own {
+      let rest = "/.Xauthority";
+      let mut j: u64 = 0;
+      while j < 12
+        invariant i <= 4000
+        decreases 12 - j
+      { name[i + j] = rest[j]; j += 1; }
+    }
+    file, long = read_file(name);
+  }
+  let known = if long > 0 { long as u64 } else { 0 };
+  let word = window_word(file, known, all, from, to);
+  let has = word + 16 <= known;
+  let mut n = put_number(mut out, 0, 2, 108);           // the lowest byte first
+  n = put_number(mut out, n, 4, 11);                    // the protocol, 11.0
+  n = put_number(mut out, n, 4, if has { 18 + 65536 * 16 } else { 0 });
+  n = put_number(mut out, n, 2, 0);
+  if has {
+    n = put_text(mut out, n, "MIT-MAGIC-COOKIE-1", 0, 18);
+    n = put_text(mut out, n, file, word, 16);
+  }
+  return send_all(c, out, n);
+}
+
+// A question to the window system that needs no more than a few numbers: the request, what stands in its second byte, and up to 8 numbers of 4 bytes.
+fn window_ask(w: [i64; WINDOW], mut out: [u8; WINDOW_OUTBOX], n: u64, request: u64, second: u64, numbers: [u64]) -> (end: u64)
+  requires n <= out.len + 1 and numbers.len <= 32
+  ensures end <= out.len + 1
+{
+  let mut r = put_number(mut out, n, 1, request);
+  r = put_number(mut out, r, 1, second);
+  r = put_number(mut out, r, 2, numbers.len + 1);
+  let mut i: u64 = 0;
+  while i < numbers.len
+    invariant r <= out.len + 1 and i <= numbers.len
+    decreases numbers.len - i
+  {
+    r = put_number(mut out, r, 4, numbers[i]);
+    i += 1;
+  }
+  return r;
+}
+
+// Asks for something by its name: 98 an extension, 16 a word. The answer is in the inbox.
+fn window_name(mut w: [i64; WINDOW], mut inbox: [u8; WIRE_INBOX], mut out: [u8; WINDOW_OUTBOX], request: u64, name: [u8]) -> (size: i64)
+  requires name.len <= 100
+{
+  let mut n = put_number(mut out, 0, 2, request);
+  n = put_number(mut out, n, 2, 2 + (name.len + 3) / 4);
+  n = put_number(mut out, n, 4, name.len);
+  n = put_text(mut out, n, name, 0, name.len);
+  let failed = send_all(wire_socket(w), out, n);
+  if failed < 0 { return failed; }
+  let r = window_answer(mut w, mut inbox);
+  return r;
+}
+
+// Opens the window with this title and a picture of this size. 0, or below 0 why there is none.
+fn open_window(mut w: [i64; WINDOW], mut inbox: [u8; WIRE_INBOX], mut out: [u8; WINDOW_OUTBOX], title: [u8], width: u64, height: u64) -> (failed: i64)
+  requires 1 <= width and width <= 1024 and 1 <= height and height <= 1024 and title.len <= 200
+{
+  let mut i: u64 = 0;
+  while i < WINDOW
+    decreases WINDOW - i
+  { w[i] = 0; i += 1; }
+  if width * height > 60000 { return NO_ROOM; }
+  let bad = window_connect(mut w, mut inbox, mut out);
+  if bad < 0 { return bad; }
+
+  // The first answer: 8 bytes that say how many more there are, and what the window system is.
+  let first = wait_for(mut w, mut inbox, 8);
+  if first < 0 { return first; }
+  if byte_or_0(inbox, 0) != 1 { return NOT_ALLOWED; }
+  let size = 8 + 4 * bytes2(inbox, 6);
+  let more = wait_for(mut w, mut inbox, size);
+  if more < 0 { return more; }
+  let own = bytes4(inbox, 12);
+  let largest = bytes2(inbox, 26);
+  let screens = byte_or_0(inbox, 28);
+  let formats = byte_or_0(inbox, 29);
+  // The lowest byte first, and 32 bits for each pixel of 24?
+  let mut fits = byte_or_0(inbox, 30) == 0 and screens > 0 and largest >= 6 + width * height;
+  let forms = 40 + (bytes2(inbox, 24) + 3) / 4 * 4;
+  let mut deep = false;
+  i = 0;
+  while i < formats
+    invariant formats <= 255 and forms <= 70000
+    decreases formats - i
+  {
+    if byte_or_0(inbox, forms + 8 * i) == 24 and byte_or_0(inbox, forms + 8 * i + 1) == 32 { deep = true; }
+    i += 1;
+  }
+  if not fits or not deep { return NOT_THIS_ONE; }
+  let screen = forms + 8 * formats;
+  let root = bytes4(inbox, screen);
+  let black = bytes4(inbox, screen + 12);
+  let wide = bytes2(inbox, screen + 20);
+  let high = bytes2(inbox, screen + 22);
+  let visual = bytes4(inbox, screen + 32);
+  have_read(mut w, mut inbox, size);
+  w[WINDOW_FIRST] = own as i64;
+  w[WINDOW_WIDTH] = width as i64;
+  w[WINDOW_HEIGHT] = height as i64;
+  let c = wire_socket(w);
+
+  // RENDER: is it there, and which of its forms has 24 bits and which one the screen?
+  let mut long = window_name(mut w, mut inbox, mut out, 98, "RENDER");
+  if long < 0 { return long; }
+  if byte_or_0(inbox, 8) != 1 { return NOT_THIS_ONE; }
+  let render = byte_or_0(inbox, 9);
+  w[WINDOW_RENDER] = render as i64;
+  have_read(mut w, mut inbox, long as u64);
+  let mut n = window_ask(w, mut out, 0, render, 0, [0, 11]);
+  let failed1 = send_all(c, out, n);
+  if failed1 < 0 { return failed1; }
+  long = window_answer(mut w, mut inbox);
+  if long < 0 { return long; }
+  have_read(mut w, mut inbox, long as u64);
+  n = put_number(mut out, 0, 2, render + 256);
+  n = put_number(mut out, n, 2, 1);
+  let failed2 = send_all(c, out, n);
+  if failed2 < 0 { return failed2; }
+  long = window_answer(mut w, mut inbox);
+  if long < 0 { return long; }
+  let count = bytes4(inbox, 8);
+  let mut plain: u64 = 0;   // its form for 24 bits: red, green, blue
+  let mut shown: u64 = 0;   // and the one of the screen
+  i = 0;
+  while i < count and i < 5000
+    decreases 5000 - i
+  {
+    let at = 32 + 28 * i;
+    if byte_or_0(inbox, at + 4) == 1 and byte_or_0(inbox, at + 5) == 24 and bytes4(inbox, at + 8) == 16711696 and bytes4(inbox, at + 12) == 16711688
+      and bytes4(inbox, at + 16) == 16711680 and bytes2(inbox, at + 22) == 0 { plain = bytes4(inbox, at); }
+    i += 1;
+  }
+  // Behind the forms, for each screen: how many depths, a form; for each depth: itself, how many visuals; for each of those: visual, form.
+  let mut at: u64 = 32 + 28 * count;
+  let end = if long > 0 { long as u64 } else { 0 };
+  let mut depths = bytes4(inbox, at);
+  at += 8;
+  while depths > 0 and at < end and shown == 0
+    invariant at <= 200000000000
+    decreases depths
+  {
+    let mut kinds = bytes2(inbox, at + 2);
+    at += 8;
+    while kinds > 0 and at < end
+      invariant at <= 200000000000
+      decreases kinds
+    {
+      if bytes4(inbox, at) == visual { shown = bytes4(inbox, at + 4); }
+      at += 8;
+      kinds -= 1;
+    }
+    depths -= 1;
+  }
+  have_read(mut w, mut inbox, end);
+  if plain == 0 or shown == 0 { return NOT_THIS_ONE; }
+
+  // The words for "somebody wants to close it".
+  long = window_name(mut w, mut inbox, mut out, 16, "WM_PROTOCOLS");
+  if long < 0 { return long; }
+  let protocols = bytes4(inbox, 8);
+  have_read(mut w, mut inbox, long as u64);
+  long = window_name(mut w, mut inbox, mut out, 16, "WM_DELETE_WINDOW");
+  if long < 0 { return long; }
+  let closes = bytes4(inbox, 8);
+  have_read(mut w, mut inbox, long as u64);
+  w[WINDOW_CLOSES] = closes as i64;
+
+  // As large as fits, with some room around it.
+  let mut scale: u64 = 1;
+  while scale < 32 and (scale + 1) * width * 10 <= wide * 9 and (scale + 1) * height * 10 <= high * 9
+    invariant 1 <= scale and scale <= 32
+    decreases 32 - scale
+  { scale += 1; }
+  let window = own;
+  let picture = own + 1;
+  let pen = own + 2;
+  w[WINDOW_WIDE] = (width * scale) as i64;
+  w[WINDOW_HIGH] = (height * scale) as i64;
+  // The window: black, and it tells about keys, the mouse, its size, and when a part has to be drawn again.
+  n = window_ask(w, mut out, 0, 1, 0, [window, root, 0, width * scale + 65536 * (height * scale), 65536, 0, 2050, black, 2261071]);
+  n = put_number(mut out, n, 2, 18);        // its title: a property of bytes
+  n = put_number(mut out, n, 2, 6 + (title.len + 3) / 4);
+  n = put_number(mut out, n, 4, window);
+  n = put_number(mut out, n, 4, 39);
+  n = put_number(mut out, n, 4, 31);
+  n = put_number(mut out, n, 4, 8);
+  n = put_number(mut out, n, 4, title.len);
+  n = put_text(mut out, n, title, 0, title.len);
+  n = window_ask(w, mut out, n, 18, 0, [window, protocols, 4, 32, 1, closes]);
+  // The smallest size: the picture itself.
+  n = window_ask(w, mut out, n, 18, 0, [window, 40, 41, 32, 18, 16, 0, 0, 0, 0, width, height, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  n = window_ask(w, mut out, n, 53, 24, [picture, root, width + 65536 * height]);
+  n = window_ask(w, mut out, n, 55, 0, [pen, picture, 0]);
+  n = window_ask(w, mut out, n, render, 4, [own + 3, picture, plain, 0]);
+  n = window_ask(w, mut out, n, render, 4, [own + 4, window, shown, 0]);
+  n = window_ask(w, mut out, n, render, 30, [own + 3, 7, 1918985582, 7631717]);  // the nearest pixel, so that pixels stay sharp: "nearest"
+  n = window_ask(w, mut out, n, 8, 0, [window]);
+  let failed3 = send_all(c, out, n);
+  if failed3 < 0 { return failed3; }
+  w[WINDOW_OPEN] = 1;
+  return 0;
+}
+
+// Which bit a key or button gets: 1 it is down, 2 it went down.
+fn window_event(mut w: [i64; WINDOW], inbox: [u8; WIRE_INBOX], at: u64, mut keys: [u8; 256]) {
+  let kind = byte_or_0(inbox, at) % 128;
+  if at < WIRE_INBOX - 32 {
+    let key = byte_or_0(inbox, at + 1);
+    if kind == 0 { w[WINDOW_WRONG] = (byte_or_0(inbox, at + 10) * 65536 + key) as i64; }
+    if kind == 2 { if keys[key] % 2 == 0 { keys[key] = 3; } }
+    if kind == 3 { keys[key] = if keys[key] >= 2 { 2 } else { 0 }; }
+    let button: i64 = if key == 1 { 1 } else if key == 2 { 2 } else if key == 3 { 4 } else { 0 };
+    let held = w[WINDOW_BUTTONS];
+    if 0 <= held and held < 64 and button > 0 {
+      let down = held / button % 2 == 1;
+      let went = held / (8 * button) % 2 == 1;
+      if kind == 4 { w[WINDOW_BUTTONS] = held + (if down { 0 } else { button }) + (if went { 0 } else { 8 * button }); }
+      if kind == 5 and down { w[WINDOW_BUTTONS] = held - button; }
+    }
+    if kind == 4 or kind == 5 or kind == 6 {
+      let x = signed2(inbox, at + 24) - wire_number(w, WINDOW_AT_X) as i64;
+      let y = signed2(inbox, at + 26) - wire_number(w, WINDOW_AT_Y) as i64;
+      let scale = wire_number(w, WINDOW_SCALE) as i64;
+      if scale > 0 {
+        let px = x / scale;
+        let py = y / scale;
+        let inside = x >= 0 and y >= 0 and px < w[WINDOW_WIDTH] and py < w[WINDOW_HEIGHT];
+        w[WINDOW_MOUSE_X] = if inside { px } else { -1 };
+        w[WINDOW_MOUSE_Y] = if inside { py } else { -1 };
+      }
+    }
+    if kind == 9 { w[WINDOW_FOCUS] = 1; }
+    if kind == 10 {
+      // Nobody tells us any more when a key goes up.
+      w[WINDOW_FOCUS] = 0;
+      let mut k = 0;
+      while k < 256
+        invariant 0 <= k
+        decreases 256 - k
+      { keys[k] = 0; k += 1; }
+    }
+    if kind == 12 { w[WINDOW_SCALE] = 0; }
+    if kind == 17 { w[WINDOW_OPEN] = 0; }
+    if kind == 22 {
+      w[WINDOW_WIDE] = bytes2(inbox, at + 20) as i64;
+      w[WINDOW_HIGH] = bytes2(inbox, at + 22) as i64;
+      w[WINDOW_SCALE] = 0;
+    }
+    if kind == 33 { if bytes4(inbox, at + 12) as i64 == w[WINDOW_CLOSES] { w[WINDOW_OPEN] = 0; } }
+  }
+}
+
+// Everything that happened since the last time, without waiting. Afterwards w[WINDOW_OPEN] is 0 when there is no window any more.
+fn window_events(mut w: [i64; WINDOW], mut inbox: [u8; WIRE_INBOX], mut keys: [u8; 256]) {
+  let mut k = 0;
+  while k < 256
+    invariant 0 <= k
+    decreases 256 - k
+  { keys[k] = keys[k] % 2; k += 1; }
+  let held = w[WINDOW_BUTTONS];
+  w[WINDOW_BUTTONS] = if held >= 0 { held % 8 } else { 0 };
+  let mut rounds: u64 = 0;
+  let mut came: i64 = 1;
+  while came > 0 and rounds < 64
+    decreases 64 - rounds
+  {
+    rounds += 1;
+    came = take_in(mut w, mut inbox);
+    if came < 0 { w[WINDOW_OPEN] = 0; }
+    let have = wire_number(w, WIRE_WAITING);
+    let mut at: u64 = 0;
+    let mut whole = true;
+    while whole and at + 32 <= have and at < WIRE_INBOX
+      invariant at <= have
+      decreases WIRE_INBOX + 1 - at + (if whole { 1 } else { 0 })
+    {
+      let kind = byte_or_0(inbox, at) % 128;
+      let size = 32 + (if kind == 1 or kind == 35 { 4 * bytes4(inbox, at + 4) } else { 0 });
+      if size > WIRE_INBOX - 16384 { w[WINDOW_OPEN] = 0; }
+      if size > have - at {
+        whole = false;
+      } else {
+        // A key that is held goes up and down at the same moment, again and again. That is no news.
+        let next = at + 32;
+        let again = kind == 3 and next + 32 <= have and byte_or_0(inbox, next) % 128 == 2 and byte_or_0(inbox, next + 1) == byte_or_0(inbox, at + 1) and bytes4(inbox, next + 4) == bytes4(inbox, at + 4);
+        if not again { window_event(mut w, inbox, at, mut keys); }
+        at += if again { 64 } else { size };
+      }
+    }
+    have_read(mut w, mut inbox, at);
+  }
+}
+
+// Shows the picture: a color for each pixel, row by row. 0, or below 0 when the window is not there any more.
+fn show_window(mut w: [i64; WINDOW], mut out: [u8; WINDOW_OUTBOX], pixels: [u8], colors: [u32; 256]) -> (failed: i64)
+  requires pixels.len <= 60000
+  ensures failed <= 0
+{
+  if w[WINDOW_OPEN] != 1 { return NO_ANSWER; }
+  let width = wire_number(w, WINDOW_WIDTH);
+  let height = wire_number(w, WINDOW_HEIGHT);
+  if width < 1 or width > 1024 or height < 1 or height > 1024 { return NO_ROOM; }
+  if width * height != pixels.len { return NO_ROOM; }
+  let first = wire_number(w, WINDOW_FIRST);
+  if first > 4000000000 { return NOT_THIS_ONE; }
+  let render = wire_number(w, WINDOW_RENDER);
+  let mut n: u64 = 0;
+  let mut scale = wire_number(w, WINDOW_SCALE);
+  if scale == 0 or scale > 200 {
+    // The largest whole scale that fits. The rest of the window stays black.
+    let wide = wire_number(w, WINDOW_WIDE);
+    let high = wire_number(w, WINDOW_HIGH);
+    scale = 1;
+    while scale < 200 and (scale + 1) * width <= wide and (scale + 1) * height <= high
+      invariant 1 <= scale and scale <= 200
+      decreases 200 - scale
+    { scale += 1; }
+    w[WINDOW_SCALE] = scale as i64;
+    w[WINDOW_AT_X] = if wide > scale * width { ((wide - scale * width) / 2) as i64 } else { 0 };
+    w[WINDOW_AT_Y] = if high > scale * height { ((high - scale * height) / 2) as i64 } else { 0 };
+    n = window_ask(w, mut out, n, 61, 0, [first, 0, 0]);
+    n = window_ask(w, mut out, n, render, 28, [first + 3, 65536 / scale, 0, 0, 0, 65536 / scale, 0, 0, 0, 65536]);
+  }
+  n = window_ask(w, mut out, n, 72, 2, [first + 1, first + 2, width + 65536 * height, 0, 24 * 256]);
+  let count = pixels.len;
+  if n > 1000 or n < 24 { return NO_ROOM; }
+  let from = n - 24;
+  let words = 6 + count;
+  out[from + 2] = (words % 256) as u8;
+  out[from + 3] = (words / 256) as u8;
+  let mut i: u64 = 0;
+  while i < count
+    invariant n <= 1000
+    decreases count - i
+  {
+    let c = colors[pixels[i]];
+    let at = n + 4 * i;
+    out[at] = (c % 256) as u8;
+    out[at + 1] = (c / 256 % 256) as u8;
+    out[at + 2] = (c / 65536 % 256) as u8;
+    out[at + 3] = 0;
+    i += 1;
+  }
+  n += 4 * count;
+  n = window_ask(w, mut out, n, render, 8, [1, first + 3, 0, first + 4, 0, 0, wire_number(w, WINDOW_AT_X) + 65536 * wire_number(w, WINDOW_AT_Y), width * scale + 65536 * (height * scale)]);
+  let failed = send_all(wire_socket(w), out, n);
+  if failed < 0 { w[WINDOW_OPEN] = 0; }
+  return failed;
+}

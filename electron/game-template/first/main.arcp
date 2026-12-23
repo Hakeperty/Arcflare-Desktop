@@ -1,0 +1,53 @@
+// The smallest game: a square that the arrow keys move. Escape or closing the window ends it. Start from here.
+use "library/numbers.arcp";
+use "library/bodies.arcp";
+use "library/draw.arcp";
+use "library/keys.arcp";
+use "library/play.arcp";
+use "library/wire.arcp";
+use "library/window.arcp";
+
+const NIGHT = 1;
+const GOLD = 2;
+
+fn main() -> (code: u8) {
+  let mut screen = [0u8; PIXELS];      // one byte for each pixel: the number of a color
+  let mut colors = [0u32; 256];
+  colors[NIGHT] = 1579056;             // red * 65536 + green * 256 + blue
+  colors[GOLD] = 16766556;
+  let mut keys = [0u8; 256];
+  let mut clock = [0i64; 1];
+  let mut w = [0i64; WINDOW];
+  let mut inbox = [0u8; WIRE_INBOX];
+  let mut outbox = [0u8; WINDOW_OUTBOX];
+  let failed = open_window(mut w, mut inbox, mut outbox, "First", WIDTH, HEIGHT);
+  if failed < 0 { print_error("there is no window: ", failed); return 1; }
+
+  let mut x: i32 = 150;
+  let mut frames = 0;
+  while w[WINDOW_OPEN] == 1 and not pressed(keys, KEY_ESCAPE) and frames < 1_000_000_000
+    invariant 0 <= x and x <= WIDTH - 16
+    decreases 1_000_000_000 - frames
+  {
+    frames += 1;
+    let now = wait_until(clock[0]);
+    let mut steps = steps_due(mut clock, now);
+    window_events(mut w, mut inbox, mut keys);
+    // The game: 60 steps in a second, whatever the computer does.
+    while steps > 0
+      invariant 0 <= x and x <= WIDTH - 16
+      decreases steps
+    {
+      steps -= 1;
+      if held(keys, KEY_LEFT) { x = between(x - 2, 0, WIDTH - 16); }
+      if held(keys, KEY_RIGHT) { x = between(x + 2, 0, WIDTH - 16); }
+    }
+    // The picture.
+    clear(mut screen, NIGHT);
+    rect(mut screen, x, 120, 16, 16, GOLD);
+    text(mut screen, 4, 4, 1, GOLD, "Left and right");
+    let shown = show_window(mut w, mut outbox, screen, colors);
+  }
+  print("x ", x);
+  return 0;
+}

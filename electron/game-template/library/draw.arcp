@@ -1,0 +1,159 @@
+// The screen: 320 by 180 pixels, one byte for each. The byte is the letter of a color in the game files, so 46 (a dot) never is one.
+// What is outside the screen is left out. Proven: nothing is ever written or read outside an array, whatever is drawn.
+use "numbers.arcp";
+use "bodies.arcp";
+
+const WIDTH = 320;
+const HEIGHT = 180;
+const PIXELS = WIDTH * HEIGHT;
+const CLEAR = 46;
+
+// Things can be drawn this far from the screen, which is more than a level is large.
+const FAR = 10000;
+
+// Pixels for all sprites together, and signs for tiles.
+const ART = 1_000_000;
+const SIGNS = 128;
+
+fn fill(mut screen: [u8; PIXELS], from: i32, to: i32, color: u8)
+  requires 0 <= from and to <= PIXELS
+{
+  let mut at = from;
+  while at < to
+    invariant from <= at
+    decreases to - at
+  { screen[at] = color; at += 1; }
+}
+
+fn clear(mut screen: [u8; PIXELS], color: u8) { fill(mut screen, 0, PIXELS, color); }
+
+fn rect(mut screen: [u8; PIXELS], x: i32, y: i32, w: i32, h: i32, color: u8)
+  requires -FAR <= x <= FAR and -FAR <= y <= FAR and 0 <= w <= FAR and 0 <= h <= FAR
+{
+  let left = between(x, 0, WIDTH);
+  let right = between(x + w, 0, WIDTH);
+  let bottom = between(y + h, 0, HEIGHT);
+  let mut row = between(y, 0, HEIGHT);
+  while row < bottom
+    invariant 0 <= row
+    decreases bottom - row
+  { fill(mut screen, row * WIDTH + left, row * WIDTH + right, color); row += 1; }
+}
+
+// A picture of w by h pixels that starts at art[from], with its left top at (x, y). `mirror` turns left and right around.
+fn picture(mut screen: [u8; PIXELS], art: [u8], from: i32, x: i32, y: i32, w: i32, h: i32, mirror: bool)
+  requires -FAR <= x <= FAR and -FAR <= y <= FAR and 0 <= w <= 64 and 0 <= h <= 64
+  requires 0 <= from <= ART and from + w * h <= art.len
+{
+  let left = between(x, 0, WIDTH) - x;
+  let right = between(x + w, 0, WIDTH) - x;
+  let mut row = 0;
+  let mut line = from;
+  while row < h
+    invariant 0 <= row
+    invariant line == from + row * w
+    decreases h - row
+  {
+    if 0 <= y + row and y + row < HEIGHT {
+      let to = (y + row) * WIDTH + x;
+      let mut k = left;
+      while k < right
+        invariant left <= k
+        decreases right - k
+      {
+        let color = art[if mirror { line + w - 1 - k } else { line + k }];
+        if color != CLEAR { screen[to + k] = color; }
+        k += 1;
+      }
+    }
+    line += w;
+    row += 1;
+  }
+}
+
+// ---- Tiles ----
+
+// The part of the level that is seen from (camera_x, camera_y). `level` has the sign of each cell and `tiles` 64 pixels for each sign.
+fn draw_level(mut screen: [u8; PIXELS], level: [u8; CELLS], tiles: [u8; SIGNS * 64], camera_x: i32, camera_y: i32)
+  requires -FAR <= camera_x <= FAR and -FAR <= camera_y <= FAR
+{
+  let mut row = between(camera_y / TILE - 1, 0, ROWS);
+  let bottom = between((camera_y + HEIGHT) / TILE + 1, 0, ROWS);
+  let left = between(camera_x / TILE - 1, 0, COLUMNS);
+  let right = between((camera_x + WIDTH) / TILE + 1, 0, COLUMNS);
+  while row < bottom
+    invariant 0 <= row
+    decreases bottom - row
+  {
+    let mut column = left;
+    while column < right
+      invariant 0 <= column
+      decreases right - column
+    {
+      let sign = level[row * COLUMNS + column] % SIGNS;
+      if sign != CLEAR { picture(mut screen, tiles, sign as i32 * 64, column * TILE - camera_x, row * TILE - camera_y, TILE, TILE, false); }
+      column += 1;
+    }
+    row += 1;
+  }
+}
+
+// ---- Letters ----
+
+// 5 by 7 dots in 35 bits, from the space on; the left top is the highest bit. Drawn for ArcProof by us. There are only capitals.
+const LETTERS: [i64; 64] = [
+  0, 4433514500, 11083448320, 11105828170, 4819720132, 27684643443, 13510137421, 4437573632,
+  2290360450, 8726317192, 720353952, 139432064, 12424, 458752, 396, 1143087376,
+  15623448110, 4718727327, 15604064799, 32247317566, 19951224898, 33840628798, 15587034670, 33321717892,
+  15621113390, 15621129262, 415248768, 415248520, 2290622594, 32537600, 8726284424, 15604060164,
+  15627640334, 15621670449, 32801506878, 16660316687, 32801080894, 33840644639, 33840644624, 16660416047,
+  18842895921, 33424543903, 1108379182, 18879369809, 17734058527, 19182306865, 19119394417, 15621211694,
+  32801505808, 15621215821, 32801509969, 16660235326, 33424543876, 18842437166, 18842200388, 18842572657,
+  18599782737, 18834657412, 33321787935, 15309480206, 17456826433, 15101659214, 0, 31];
+
+// One letter. A dot is `size` pixels wide and high; the next letter starts 6 dots further.
+fn letter(mut screen: [u8; PIXELS], x: i32, y: i32, size: i32, color: u8, c: u8)
+  requires -5000 <= x <= 5000 and -5000 <= y <= 5000 and 1 <= size <= 8
+{
+  let capital = if c >= 97 and c <= 122 { c - 32 } else { c };
+  let known = capital > 32 and capital < 96;
+  let mut rest = LETTERS[if known { capital - 32 } else { 0 }];
+  let mut dot = if known { 34 } else { -1 };
+  while dot >= 0
+    invariant dot <= 34
+    decreases dot + 1
+  {
+    if rest % 2 != 0 { rect(mut screen, x + dot % 5 * size, y + dot / 5 * size, size, size, color); }
+    rest = rest / 2;
+    dot -= 1;
+  }
+}
+
+fn text(mut screen: [u8; PIXELS], x: i32, y: i32, size: i32, color: u8, words: [u8])
+  requires -1000 <= x <= 1000 and -5000 <= y <= 5000 and 1 <= size <= 8 and words.len <= 80
+{
+  let mut k: i32 = 0;
+  while k as u64 < words.len
+    invariant 0 <= k
+    decreases words.len - k
+  { letter(mut screen, x + k * 6 * size, y, size, color, words[k]); k += 1; }
+}
+
+// A number whose last digit ends at x, so that it does not jump when it grows.
+fn number(mut screen: [u8; PIXELS], x: i32, y: i32, size: i32, color: u8, n: i32)
+  requires -1000 <= x <= 1000 and -5000 <= y <= 5000 and 1 <= size <= 8 and 0 <= n
+{
+  let mut rest = n;
+  let mut at = x - 6 * size;
+  let mut digits = 10;
+  while digits > 0
+    invariant digits <= 10
+    invariant x - 6 * size - (10 - digits) * 48 <= at and at <= x
+    decreases digits
+  {
+    letter(mut screen, at, y, size, color, (48 + rest % 10) as u8);
+    rest = rest / 10;
+    at -= 6 * size;
+    digits = if rest == 0 { 0 } else { digits - 1 };
+  }
+}

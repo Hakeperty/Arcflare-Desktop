@@ -1,0 +1,252 @@
+// Talking with another program of this computer: numbers in bytes, sending all of something, and an inbox for what came. window.arcp and
+// speaker.arcp stand on it. What is known about a connection is an array of WIRE numbers, of which two are these:
+const WIRE = 32;
+const WIRE_INBOX = 262144;
+const WIRE_SOCKET = 0;
+const WIRE_WAITING = 10;   // bytes in the inbox that nobody has read yet
+const WIRE_PATIENCE = 5000000000;
+
+const NO_ANSWER = -5002;   // it took more than 5 seconds, or the other side has gone
+const NO_ROOM = -5005;     // an answer or a picture is too large
+
+fn bytes2(b: [u8], at: u64) -> (r: u64)
+  ensures r <= 65535
+{
+  if b.len < 2 { return 0; }
+  if at > b.len - 2 { return 0; }
+  return b[at] as u64 + 256 * (b[at + 1] as u64);
+}
+
+fn bytes4(b: [u8], at: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  if b.len < 4 { return 0; }
+  if at > b.len - 4 { return 0; }
+  return b[at] as u64 + 256 * (b[at + 1] as u64) + 65536 * (b[at + 2] as u64) + 16777216 * (b[at + 3] as u64);
+}
+
+fn byte_or_0(b: [u8], at: u64) -> (r: u64)
+  ensures r <= 255
+{
+  if at < b.len { return b[at] as u64; }
+  return 0;
+}
+
+// Two bytes as a number that can be below 0.
+fn signed2(b: [u8], at: u64) -> (r: i64)
+  ensures -32768 <= r and r <= 32767
+{
+  let v = bytes2(b, at) as i64;
+  return if v >= 32768 { v - 65536 } else { v };
+}
+
+// Puts `size` bytes of v at place n. The new end, or out.len + 1 from the first time on that something did not fit.
+fn put_number(mut out: [u8], n: u64, size: u64, v: u64) -> (end: u64)
+  requires n <= out.len + 1 and size <= 4
+  ensures end <= out.len + 1
+{
+  if n > out.len { return out.len + 1; }
+  if size > out.len - n { return out.len + 1; }
+  let mut rest = v;
+  let mut i: u64 = 0;
+  while i < size
+    invariant i <= size
+    decreases size - i
+  {
+    out[n + i] = (rest % 256) as u8;
+    rest = rest / 256;
+    i += 1;
+  }
+  return n + size;
+}
+
+// The first `count` bytes of a text, and 0 behind them up to a number of bytes that 4 divides.
+fn put_text(mut out: [u8], n: u64, text: [u8], from: u64, count: u64) -> (end: u64)
+  requires n <= out.len + 1 and from <= text.len and count <= text.len - from
+  ensures end <= out.len + 1
+{
+  let whole = (count + 3) / 4 * 4;
+  if n > out.len { return out.len + 1; }
+  if whole > out.len - n { return out.len + 1; }
+  let mut i: u64 = 0;
+  while i < whole
+    invariant i <= whole + 1
+    decreases whole - i
+  {
+    out[n + i] = if i < count { text[from + i] } else { 0 };
+    i += 1;
+  }
+  return n + whole;
+}
+
+fn wire_number(w: [i64; WIRE], what: u64) -> (r: u64)
+  requires what < WIRE
+  ensures r <= 4294967295
+{
+  let v = w[what];
+  if v < 0 or v > 4294967295 { return 0; }
+  return v as u64;
+}
+
+// The connection, or -1.
+fn wire_socket(w: [i64; WIRE]) -> (c: i32)
+{
+  let v = w[WIRE_SOCKET];
+  if v < 0 or v > 2147483647 { return -1; }
+  return v as i32;
+}
+
+// A time a little later. The clock is far from its end.
+fn later(time: i64, by: i64) -> (r: i64)
+  requires 0 <= by
+  ensures r >= time
+{
+  if time > 9000000000000000000 or by > 100000000000 { return time; }
+  return time + by;
+}
+
+// Send the first `count` bytes. 0, or below 0 what went wrong.
+fn send_all(c: i32, out: [u8], count: u64) -> (failed: i64)
+  ensures failed <= 0
+{
+  if count > out.len { return NO_ROOM; }
+  let mut done: u64 = 0;
+  let mut tries: u64 = 0;
+  let mut start: i64 = 0;
+  while done < count and tries < 100000
+    invariant done <= count
+    decreases (count - done) * 100001 + (100000 - tries)
+  {
+    let sent = send_bytes(c, out, done, count);
+    if sent > 0 {
+      done += sent as u64;
+      tries = 0;
+    } else if sent == -11 or sent == 0 {
+      // The other side is not ready: a little later.
+      let now = wait_until(0);
+      if tries == 0 { start = now; }
+      if now > later(start, WIRE_PATIENCE) { return NO_ANSWER; }
+      let after = wait_until(later(now, 100000));
+      tries += 1;
+    } else {
+      return sent;
+    }
+  }
+  if done < count { return NO_ANSWER; }
+  return 0;
+}
+
+// Take in what is there, without waiting. 1 something came, 0 nothing, below 0 the other side has gone.
+fn take_in(mut w: [i64; WIRE], mut inbox: [u8; WIRE_INBOX]) -> (came: i64)
+  ensures came <= 1
+{
+  let mut part = [0u8; 16384];
+  let have = wire_number(w, WIRE_WAITING);
+  if have > WIRE_INBOX - 16384 { return 0; }
+  let c = wire_socket(w);
+  let got = receive_bytes(c, mut part);
+  if got == -11 { return 0; }
+  if got <= 0 { return NO_ANSWER; }
+  let many = got as u64;
+  let mut i: u64 = 0;
+  while i < many
+    invariant i <= many
+    decreases many - i
+  {
+    inbox[have + i] = part[i];
+    i += 1;
+  }
+  w[WIRE_WAITING] = (have + many) as i64;
+  return 1;
+}
+
+// Wait until so many bytes are in the inbox. 0, or below 0 what went wrong.
+fn wait_for(mut w: [i64; WIRE], mut inbox: [u8; WIRE_INBOX], want: u64) -> (failed: i64)
+  ensures failed <= 0
+{
+  if want > WIRE_INBOX - 16384 { return NO_ROOM; }
+  let start = wait_until(0);
+  let mut tries: u64 = 0;
+  while tries < 1000000
+    decreases 1000000 - tries
+  {
+    tries += 1;
+    if wire_number(w, WIRE_WAITING) >= want { return 0; }
+    let came = take_in(mut w, mut inbox);
+    if came < 0 { return came; }
+    if came == 0 {
+      let now = wait_until(0);
+      if now > later(start, WIRE_PATIENCE) { return NO_ANSWER; }
+      let after = wait_until(later(now, 100000));
+    }
+  }
+  return NO_ANSWER;
+}
+
+// The first n bytes of the inbox were read.
+fn have_read(mut w: [i64; WIRE], mut inbox: [u8; WIRE_INBOX], n: u64) {
+  let have = wire_number(w, WIRE_WAITING);
+  if n < have and have <= WIRE_INBOX {
+    let left = have - n;
+    let mut i: u64 = 0;
+    while i < left
+      invariant i <= left
+      decreases left - i
+    {
+      inbox[i] = inbox[n + i];
+      i += 1;
+    }
+    w[WIRE_WAITING] = left as i64;
+  } else {
+    w[WIRE_WAITING] = 0;
+  }
+}
+
+// Is `word` at this place, in front of `size`?
+fn stands_at(all: [u8], size: u64, at: u64, word: [u8]) -> (r: bool)
+  ensures r implies size <= all.len and at <= size and word.len <= size - at
+{
+  if size > all.len or at > size { return false; }
+  if word.len > size - at { return false; }
+  let mut i: u64 = 0;
+  while i < word.len
+    decreases word.len - i
+  {
+    if all[at + i] != word[i] { return false; }
+    i += 1;
+  }
+  return true;
+}
+
+// The next 0 from `at` on, or `size`.
+fn next_zero(all: [u8], size: u64, at: u64) -> (r: u64)
+  requires at <= size and size <= all.len
+  ensures at <= r and r <= size
+{
+  let mut i = at;
+  while i < size
+    invariant at <= i and i <= size
+    decreases size - i
+  {
+    if all[i] == 0 { return i; }
+    i += 1;
+  }
+  return size;
+}
+
+// Where the value of a variable starts, or `size` when it is not there. `name` ends with `=`.
+fn variable(all: [u8], size: u64, name: [u8]) -> (r: u64)
+  requires size <= all.len and name.len <= 100
+  ensures r <= size
+{
+  let mut at: u64 = 0;
+  while at < size
+    invariant at <= size
+    decreases size - at
+  {
+    if stands_at(all, size, at, name) { return at + name.len; }
+    let end = next_zero(all, size, at);
+    at = if end < size { end + 1 } else { size };
+  }
+  return size;
+}
