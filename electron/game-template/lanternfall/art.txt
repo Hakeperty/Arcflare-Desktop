@@ -1,0 +1,226 @@
+// The colors and pictures of Lanternfall. Drawn for ArcProof by us.
+colors 20
+n 22 24 48
+m 34 38 70
+w 236 232 214
+y 255 214 92
+k 12 12 24
+r 226 84 72
+g 88 158 92
+h 58 118 82
+d 104 74 62
+e 78 54 52
+s 112 116 140
+t 82 86 112
+b 70 110 190
+c 46 74 140
+f 240 196 156
+o 236 140 56
+p 150 104 190
+v 204 168 232
+x 64 48 56
+z 46 50 84
+
+tile # solid
+gghggghg
+hghhghhh
+dhddhddh
+dddddddd
+dedddded
+ddddeddd
+dddddddd
+eddddedd
+
+tile % solid
+dddddddd
+dedddded
+ddddeddd
+dddddddd
+eddddedd
+dddedddd
+dddddddd
+deddddde
+
+tile B solid
+ssssssst
+sttttttk
+sttttttk
+kkkkkkkk
+ssstssss
+tttksttt
+tttksttt
+kkkkkkkk
+
+tile = ledge
+oooooooo
+dddddddd
+eedeedee
+..x..x..
+........
+........
+........
+........
+
+tile ^ hurts
+........
+...w....
+...s..w.
+.w.s..s.
+.s.ss.s.
+.stss.st
+sstsstst
+tttttttt
+
+tile o take
+...tt...
+..t..t..
+.tttttt.
+.tzzzzt.
+.tzzzzt.
+.tzzzzt.
+.tttttt.
+........
+
+tile * none
+y..oo..y
+..o..o..
+.oooooo.
+.oyyyyo.
+.oywwyo.
+.oyyyyo.
+.oooooo.
+........
+
+tile D goal
+ssssssss
+sddddddt
+sdeddedt
+sdeddedt
+sdddddyt
+sdeddedt
+sdeddedt
+sddddddt
+
+tile d none
+..kkkk..
+.ssssss.
+ssssssss
+ssddddss
+sddddddt
+sdeddedt
+sdeddedt
+sddddddt
+
+tile S start
+........
+........
+........
+........
+........
+........
+........
+........
+
+tile M walker
+........
+........
+........
+........
+........
+........
+........
+........
+
+tile " none
+........
+........
+........
+........
+..g....g
+.g..g.g.
+.gg.gg.g
+gghggggg
+
+sprite hero 4 12 16
+....kkkk....
+...kcccck...
+..kccccccky.
+...kffffk.o.
+...fkffkf.o.
+...ffffff.o.
+....ffff.kkk
+..bbbbbbbkyk
+..bbccbbffyk
+..bbbbbb.kkk
+..bccbbb....
+..cbbbbc....
+...bbbb.....
+...cccc.....
+...kc.kc....
+...kk.kk....
+....kkkk....
+...kcccck...
+..kccccccky.
+...kffffk.o.
+...fkffkf.o.
+...ffffff.o.
+....ffff.kkk
+..bbbbbbbkyk
+..bbccbbffyk
+..bbbbbb.kkk
+..bccbbb....
+..cbbbbc....
+...bbbb.....
+..ccccc.....
+..kc..kc....
+.kk....kk...
+....kkkk....
+...kcccck...
+..kccccccky.
+...kffffk.o.
+...fkffkf.o.
+...ffffff.o.
+....ffff.kkk
+..bbbbbbbkyk
+..bbccbbffyk
+..bbbbbb.kkk
+..bccbbb....
+..cbbbbc....
+...bbbb.....
+...cccc.....
+....kck.....
+....kkk.....
+....kkkk....
+...kcccck...
+..kccccccky.
+...kffffk.o.
+...fkffkf.o.
+...ffffff.o.
+....ffff.kkk
+..bbbbbbbkyk
+..bbccbbffyk
+..bbbbbb.kkk
+..bccbbb....
+..cbbbbc....
+...bbbb.....
+..cccccc....
+.kc...ck....
+kk.....kk...
+
+sprite moth 2 8 8
+v......v
+vv.pp.vv
+pvvppvvp
+.pvkkvp.
+..pwkp..
+..pppp..
+..p..p..
+........
+........
+...pp...
+..vppv..
+vvvkkvvv
+pvpwkpvp
+p.pppp.p
+...pp...
+..p..p..

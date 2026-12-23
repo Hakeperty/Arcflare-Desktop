@@ -111,7 +111,7 @@ export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
         </Panel>
         <Panel title="tiles" bodyClass="">
           <div className="game-grid">
-            {art.tiles.map((t) => <button key={t.sign} className={`game-frame${tile === t ? " on" : ""}`} aria-pressed={tile === t} title={`${t.sign} ${t.word}`} aria-label={`tile ${t.sign}, ${t.word}`} onClick={() => show({ kind: "tile", id: t.sign })}><Thumb rows={t.rows} colors={art.colors} /></button>)}
+            {art.tiles.map((t) => <button key={t.sign} className={`game-frame${tile === t ? " on" : ""}`} aria-pressed={tile === t} title={`${t.sign} ${t.word}`} aria-label={`tile ${t.sign}, ${t.word}`} onClick={() => show({ kind: "tile", id: t.sign })}><Thumb rows={t.rows} colors={art.colors} sign={t.sign} /></button>)}
           </div>
           <NewTile used={art.tiles.map((t) => t.sign)} add={(sign, word) => { edit((a) => ({ ...a, tiles: [...a.tiles, { sign, word, rows: blank(TILE, TILE), notes: [] }] })); show({ kind: "tile", id: sign }); }} />
         </Panel>

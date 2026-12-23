@@ -1,0 +1,76 @@
+// What a game keeps between two evenings: a file of lines with a name and a number, such as `best1 726`. People can read and change it.
+// A line that is not like that is kept as it is.
+use "words.arcp";
+
+// The number behind this name, or -1.
+fn value_of(data: [u8], size: u64, name: [u8]) -> (r: i32)
+  requires size <= data.len
+  ensures -1 <= r and r <= 9_999_999
+{
+  let mut at = 0;
+  while at < size
+    invariant at <= size
+    decreases size - at
+  {
+    let end = line_end(data, size, at);
+    let from = word_start(data, at, end);
+    let to = word_end(data, from, end);
+    if is(data, from, to, name) { let value = word_start(data, to, end); return number_in(data, value, word_end(data, value, end)); }
+    at = next_line(data, size, at);
+  }
+  return -1;
+}
+
+// Puts data[from..to] behind the n bytes that `out` has. Gives its new size, or out.len + 1 when something did not fit, also before.
+fn copy_bytes(mut out: [u8], n: u64, data: [u8], from: u64, to: u64) -> (r: u64)
+  requires n <= out.len + 1 and from <= to and to <= data.len
+  ensures r <= out.len + 1
+{
+  if n > out.len { return n; }
+  if to - from > out.len - n { return out.len + 1; }
+  let mut k = 0;
+  while k < to - from
+    invariant k <= to - from
+    decreases to - from - k
+  { out[n + k] = data[from + k]; k += 1; }
+  return n + (to - from);
+}
+
+// Writes all of data[0..size] to `out`, with this number behind this name. Gives the new size, or out.len + 1 when it does not fit.
+fn with_value(data: [u8], size: u64, name: [u8], value: i32, mut out: [u8]) -> (r: u64)
+  requires size <= data.len and 0 <= value and value <= 9_999_999
+  ensures r <= out.len + 1
+{
+  let mut n = 0;
+  let mut at = 0;
+  while at < size
+    invariant at <= size and n <= out.len + 1
+    decreases size - at
+  {
+    let end = line_end(data, size, at);
+    let from = word_start(data, at, end);
+    if not is(data, from, word_end(data, from, end), name) and end > at {
+      n = copy_bytes(mut out, n, data, at, end);
+      n = copy_bytes(mut out, n, "\n", 0, 1);
+    }
+    at = next_line(data, size, at);
+  }
+  n = copy_bytes(mut out, n, name, 0, name.len);
+  let mut line = " 0000000\n";
+  let mut rest = value;
+  let mut k: i32 = 7;
+  let mut first: i32 = 7;
+  while k > 0
+    invariant 0 <= k and k <= 7
+    invariant 1 <= first and first <= 7
+    decreases k
+  {
+    line[k] = (48 + rest % 10) as u8;
+    if rest % 10 != 0 { first = k; }
+    rest = rest / 10;
+    k -= 1;
+  }
+  n = copy_bytes(mut out, n, " ", 0, 1);
+  n = copy_bytes(mut out, n, line, first as u64, 9);
+  return n;
+}

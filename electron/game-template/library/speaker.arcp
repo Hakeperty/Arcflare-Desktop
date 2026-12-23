@@ -1,0 +1,276 @@
+// Sound out of a program, over the protocol of PulseAudio, which PipeWire speaks too. Everything here is proven; what is trusted is only
+// connect, send_bytes, receive_bytes, wait_until and read_file. When a program ends, what waits to be played (up to 50 ms) is not heard.
+//
+//   let mut s = [0i64; SPEAKER];
+//   let mut heard = [0u8; WIRE_INBOX];      what the sound system said
+//   let mut spoken = [0u8; SPEAKER_OUTBOX];
+//   let failed = open_speaker(mut s, mut heard, mut spoken, "title", 44100);     0, or below 0 why there is no sound: play without it
+//   let room = speaker_room(mut s, mut heard);                      so many samples are wanted now, about 50 ms ahead
+//   let sent = speak(mut s, mut spoken, samples, count);            the first `count` samples, from -32768 to 32767, one channel
+
+use "wire.arcp";
+
+const SPEAKER = WIRE;
+const SPEAKER_MOST = 8192;     // samples at once
+const SPEAKER_OUTBOX = 16640;
+
+const SPEAKER_OPEN = 1;
+const SPEAKER_STREAM = 2;      // its number for our sound
+const SPEAKER_WANTED = 3;      // bytes
+
+const NO_SPEAKER = -5011;      // there is no XDG_RUNTIME_DIR, so nobody to ask
+const NOT_SPOKEN = -5012;      // the sound system says no
+
+// ---- numbers with the highest byte first ----
+
+fn put_high(mut out: [u8], n: u64, v: u64) -> (end: u64)
+  requires n <= out.len + 1
+  ensures end <= out.len + 1
+{
+  let low = v % 4294967296;
+  let r = put_number(mut out, n, 4, low / 16777216 + low / 65536 % 256 * 256 + low / 256 % 256 * 65536 + low % 256 * 16777216);
+  return r;
+}
+
+fn high4(b: [u8], at: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let v = bytes4(b, at);
+  return v / 16777216 + v / 65536 % 256 * 256 + v / 256 % 256 * 65536 + v % 256 * 16777216;
+}
+
+// A number in a question: the letter L and 4 bytes.
+fn put_long(mut out: [u8], n: u64, v: u64) -> (end: u64)
+  requires n <= out.len + 1
+  ensures end <= out.len + 1
+{
+  let mut r = put_number(mut out, n, 1, 76);
+  r = put_high(mut out, r, v);
+  return r;
+}
+
+// The bytes of a text and a 0.
+fn put_word(mut out: [u8], n: u64, text: [u8]) -> (end: u64)
+  requires n <= out.len + 1
+  ensures end <= out.len + 1
+{
+  let mut r = n;
+  let mut i: u64 = 0;
+  while i < text.len
+    invariant r <= out.len + 1
+    decreases text.len - i
+  {
+    r = put_number(mut out, r, 1, text[i] as u64);
+    i += 1;
+  }
+  r = put_number(mut out, r, 1, 0);
+  return r;
+}
+
+// One fact about us: its name and what it is.
+fn put_fact(mut out: [u8], n: u64, name: [u8], value: [u8]) -> (end: u64)
+  requires n <= out.len + 1 and value.len <= 200
+  ensures end <= out.len + 1
+{
+  let mut r = put_number(mut out, n, 1, 116);
+  r = put_word(mut out, r, name);
+  r = put_long(mut out, r, value.len + 1);
+  r = put_number(mut out, r, 1, 120);
+  r = put_high(mut out, r, value.len + 1);
+  r = put_word(mut out, r, value);
+  return r;
+}
+
+// The start of a question: 20 bytes that say how long it is and that it is no sound, what is asked, and a number for the answer.
+fn speaker_starts(mut out: [u8; SPEAKER_OUTBOX], what: u64) -> (end: u64)
+  ensures end <= out.len + 1
+{
+  let mut r = put_high(mut out, 0, 0);
+  r = put_high(mut out, r, 4294967295);
+  r = put_high(mut out, r, 0);
+  r = put_high(mut out, r, 0);
+  r = put_high(mut out, r, 0);
+  r = put_long(mut out, r, what);
+  r = put_long(mut out, r, what);
+  return r;
+}
+
+// Sends the question of n bytes and waits for its answer, which is then at the start of `inbox`. Its size, or below 0.
+fn speaker_asks(mut s: [i64; SPEAKER], mut inbox: [u8; WIRE_INBOX], mut out: [u8; SPEAKER_OUTBOX], n: u64, what: u64) -> (size: i64)
+{
+  if n < 20 { return NO_ROOM; }
+  let there = put_high(mut out, 0, n - 20);
+  let failed = send_all(wire_socket(s), out, n);
+  if failed < 0 { return failed; }
+  let mut others: u64 = 0;
+  while others < 1000
+    decreases 1000 - others
+  {
+    others += 1;
+    let short = wait_for(mut s, mut inbox, 20);
+    if short < 0 { return short; }
+    let size = 20 + high4(inbox, 0);
+    let more = wait_for(mut s, mut inbox, size);
+    if more < 0 { return more; }
+    if high4(inbox, 4) == 4294967295 and size >= 30 and high4(inbox, 26) == what {
+      if high4(inbox, 21) != 2 { return NOT_SPOKEN; }
+      return size as i64;
+    }
+    have_read(mut s, mut inbox, size);
+  }
+  return NO_ANSWER;
+}
+
+// ---- opening ----
+
+// 0, or below 0 why there is no sound.
+fn open_speaker(mut s: [i64; SPEAKER], mut inbox: [u8; WIRE_INBOX], mut out: [u8; SPEAKER_OUTBOX], title: [u8], rate: u64) -> (failed: i64)
+  requires 8000 <= rate and rate <= 192000 and title.len <= 200
+{
+  let mut i: u64 = 0;
+  while i < SPEAKER
+    decreases SPEAKER - i
+  { s[i] = 0; i += 1; }
+  let mut all = [0u8; 262144];
+  let mut long: i64 = 0;
+  all, long = read_file("/proc/self/environ");
+  if long < 0 { return NO_SPEAKER; }
+  let from = variable(all, long as u64, "XDG_RUNTIME_DIR=");
+  let to = next_zero(all, long as u64, from);
+  let count = to - from;
+  if count == 0 or count > 90 { return NO_SPEAKER; }
+  let mut path = [0u8; 108];
+  let rest = "/pulse/native";
+  i = 0;
+  while i < count
+    invariant count <= 90 and to <= all.len and count == to - from and i <= count and from <= to
+    decreases count - i
+  { path[i] = all[from + i]; i += 1; }
+  i = 0;
+  while i < rest.len
+    invariant count <= 90
+    decreases rest.len - i
+  { path[count + i] = rest[i]; i += 1; }
+  let c = connect(path);
+  if c < 0 { return c as i64; }
+  s[WIRE_SOCKET] = c as i64;
+
+  // Who we are: version 13 of the protocol, and the secret word, which a system that knows our user does not need: all 0.
+  let mut n = speaker_starts(mut out, 8);
+  n = put_long(mut out, n, 13);
+  n = put_number(mut out, n, 1, 120);
+  n = put_high(mut out, n, 256);
+  i = 0;
+  while i < 64
+    invariant n <= SPEAKER_OUTBOX + 1
+    decreases 64 - i
+  { n = put_number(mut out, n, 4, 0); i += 1; }
+  let mut size = speaker_asks(mut s, mut inbox, mut out, n, 8);
+  if size < 0 { return size; }
+  have_read(mut s, mut inbox, size as u64);
+  n = speaker_starts(mut out, 9);
+  n = put_number(mut out, n, 1, 80);
+  n = put_fact(mut out, n, "application.name", title);
+  n = put_number(mut out, n, 1, 78);
+  size = speaker_asks(mut s, mut inbox, mut out, n, 9);
+  if size < 0 { return size; }
+  have_read(mut s, mut inbox, size as u64);
+
+  // One stream: numbers of 16 bits, the lowest byte first, one channel, 50 ms ahead, asked for in quarters of that.
+  let ahead = rate / 20 * 2;
+  n = speaker_starts(mut out, 3);
+  n = put_number(mut out, n, 3, 97 + 256 * 3 + 65536 * 1);
+  n = put_high(mut out, n, rate);
+  n = put_number(mut out, n, 3, 109 + 256 * 1);
+  n = put_long(mut out, n, 4294967295);          // any place to play it
+  n = put_number(mut out, n, 1, 78);
+  n = put_long(mut out, n, 4294967295);          // as much as it likes to keep
+  n = put_number(mut out, n, 1, 48);             // it starts at once
+  n = put_long(mut out, n, ahead);
+  n = put_long(mut out, n, 0);                   // also with only a few samples there
+  n = put_long(mut out, n, ahead / 4);
+  n = put_long(mut out, n, 0);
+  n = put_number(mut out, n, 2, 118 + 256 * 1);  // as loud as it is
+  n = put_high(mut out, n, 65536);
+  n = put_number(mut out, n, 4, 808464432);      // seven times no: nothing special about formats and places
+  n = put_number(mut out, n, 3, 3158064);
+  n = put_number(mut out, n, 2, 48 + 256 * 49);  // not silent; and be quick
+  n = put_number(mut out, n, 1, 80);
+  n = put_fact(mut out, n, "media.name", title);
+  n = put_number(mut out, n, 1, 78);
+  size = speaker_asks(mut s, mut inbox, mut out, n, 3);
+  if size < 0 { return size; }
+  s[SPEAKER_STREAM] = high4(inbox, 31) as i64;
+  s[SPEAKER_WANTED] = high4(inbox, 41) as i64;
+  have_read(mut s, mut inbox, size as u64);
+  s[SPEAKER_OPEN] = 1;
+  return 0;
+}
+
+// ---- playing ----
+
+// How many samples are wanted now. 0 also when there is no sound at all.
+fn speaker_room(mut s: [i64; SPEAKER], mut inbox: [u8; WIRE_INBOX]) -> (room: u64)
+  ensures room <= SPEAKER_MOST
+{
+  if s[SPEAKER_OPEN] != 1 { return 0; }
+  let came = take_in(mut s, mut inbox);
+  if came < 0 { s[SPEAKER_OPEN] = 0; return 0; }
+  let have = wire_number(s, WIRE_WAITING);
+  let mut at: u64 = 0;
+  let mut whole = true;
+  while whole and at < have and at < WIRE_INBOX
+    decreases WIRE_INBOX + 1 - at + (if whole { 1 } else { 0 })
+  {
+    let size = 20 + high4(inbox, at);
+    if size > WIRE_INBOX - 16384 { s[SPEAKER_OPEN] = 0; return 0; }
+    if size > have - at {
+      whole = false;
+    } else {
+      if high4(inbox, at + 4) == 4294967295 and size >= 40 {
+        let what = high4(inbox, at + 21);
+        if high4(inbox, at + 31) as i64 == s[SPEAKER_STREAM] {
+          let before = wire_number(s, SPEAKER_WANTED);
+          if what == 61 and before < 1000000000 { s[SPEAKER_WANTED] = (before + high4(inbox, at + 36)) as i64; }
+        }
+      }
+      if high4(inbox, at + 4) == 4294967295 and size >= 35 {
+        if high4(inbox, at + 21) == 64 and high4(inbox, at + 31) as i64 == s[SPEAKER_STREAM] { s[SPEAKER_OPEN] = 0; }
+      }
+      at += size;
+    }
+  }
+  have_read(mut s, mut inbox, at);
+  let room = wire_number(s, SPEAKER_WANTED) / 2;
+  return if room < SPEAKER_MOST { room } else { SPEAKER_MOST };
+}
+
+// Plays the first `count` samples. 0, or below 0 when the sound has gone: go on without it.
+fn speak(mut s: [i64; SPEAKER], mut out: [u8; SPEAKER_OUTBOX], samples: [i16], count: u64) -> (failed: i64)
+  requires count <= samples.len and count <= SPEAKER_MOST
+  ensures failed <= 0
+{
+  if s[SPEAKER_OPEN] != 1 { return NO_ANSWER; }
+  if count == 0 { return 0; }
+  let mut n = put_high(mut out, 0, 2 * count);
+  n = put_high(mut out, n, wire_number(s, SPEAKER_STREAM));
+  n = put_high(mut out, n, 0);
+  n = put_high(mut out, n, 0);
+  n = put_high(mut out, n, 0);
+  let mut i: u64 = 0;
+  while i < count
+    invariant i <= count
+    decreases count - i
+  {
+    let v = samples[i] as i32;
+    let whole = if v < 0 { v + 65536 } else { v };
+    out[20 + 2 * i] = (whole % 256) as u8;
+    out[21 + 2 * i] = (whole / 256) as u8;
+    i += 1;
+  }
+  let sent = send_all(wire_socket(s), out, 20 + 2 * count);
+  if sent < 0 { s[SPEAKER_OPEN] = 0; return sent; }
+  let before = wire_number(s, SPEAKER_WANTED);
+  s[SPEAKER_WANTED] = if before > 2 * count { (before - 2 * count) as i64 } else { 0 };
+  return 0;
+}

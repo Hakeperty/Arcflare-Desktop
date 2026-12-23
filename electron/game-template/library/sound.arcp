@@ -1,0 +1,148 @@
+// Sound: six voices that are mixed when somebody wants to hear them. 48,000 numbers a second, so 800 for a step of the game.
+// Proven: the sum of all voices always fits, so nothing ever clicks because a number was cut off.
+use "numbers.arcp";
+
+const VOICES = 6;
+const RATE = 48000;
+const SAMPLES = 8192;   // at most so many at once
+const FOR_STEP = 800;
+
+// What a voice sounds like.
+const SQUARE = 0;
+const SOFT = 1;
+const NOISE = 2;
+
+// Starts a sound in a voice that is silent, or in the first one: `hertz` high, `slide` hertz more after each step of the game, and
+// silent after `steps` of them. The last 8 steps get softer.
+// `voices` has six numbers for each voice: wave, place in the wave, hertz, slide, how loud, and how many samples are left.
+fn play(mut voices: [i32; VOICES * 6], wave: i32, hertz: i32, slide: i32, loud: i32, steps: i32)
+  requires 20 <= hertz and hertz <= 10000 and -500 <= slide and slide <= 500 and 0 <= loud and loud <= 5000 and 1 <= steps and steps <= 600
+{
+  let mut v = 0;
+  let mut free = 0;
+  while v < VOICES
+    invariant 0 <= v
+    invariant 0 <= free and free < VOICES
+    decreases VOICES - v
+  { if voices[v * 6 + 5] <= 0 { free = v; } v += 1; }
+  voices[free * 6] = wave;
+  voices[free * 6 + 1] = 0;
+  voices[free * 6 + 2] = hertz;
+  voices[free * 6 + 3] = slide;
+  voices[free * 6 + 4] = loud;
+  voices[free * 6 + 5] = steps * FOR_STEP;
+}
+
+// One number of a wave, from -100 to 100. `place` goes through 0 to 47999 in one wave.
+fn wave_at(wave: i32, place: i32) -> (r: i32)
+  requires 0 <= place and place < RATE
+  ensures -100 <= r and r <= 100
+{
+  if wave == SQUARE { return if place < 24000 { 60 } else { -60 }; }
+  if wave == SOFT { return if place < 24000 { place / 120 - 100 } else { 299 - place / 120 }; }
+  // Noise: a number that hangs on the place in a way that nobody hears.
+  return (place * 7919 % 10007 * 31 % 201) - 100;
+}
+
+// Adds the next `count` numbers of one voice to `sum`.
+fn add_voice(mut voices: [i32; VOICES * 6], v: i32, mut sum: [i16; SAMPLES], count: i32, most: i32)
+  requires 0 <= v and v < VOICES and 0 <= count and count <= SAMPLES and 0 <= most and most <= 25000
+  requires forall i in 0..SAMPLES: -most <= sum[i] and sum[i] <= most
+  ensures forall i in 0..SAMPLES: -most - 5000 <= sum[i] and sum[i] <= most + 5000
+{
+  let wave = voices[v * 6];
+  let slide = between(voices[v * 6 + 3], -500, 500);
+  let loud = between(voices[v * 6 + 4], 0, 5000);
+  let mut hertz = between(voices[v * 6 + 2], 20, 10000);
+  let mut place = between(voices[v * 6 + 1], 0, RATE - 1);
+  let mut left = between(voices[v * 6 + 5], 0, 600 * FOR_STEP);
+  let mut k = 0;
+  while k < count and left > 0
+    invariant 0 <= k and k <= SAMPLES
+    invariant 0 <= place and place < RATE
+    invariant 20 <= hertz and hertz <= 10000
+    invariant 0 <= left and left <= 600 * FOR_STEP
+    invariant forall i in 0..k: -most - 5000 <= sum[i] and sum[i] <= most + 5000
+    invariant forall i in k..SAMPLES: -most <= sum[i] and sum[i] <= most
+    decreases count - k
+  {
+    let level = if left >= 6400 { loud } else { loud * (left / 64) / 100 };
+    let height = between(wave_at(wave, place) * between(level, 0, 5000) / 100, -5000, 5000);
+    sum[k] = (sum[k] as i32 + height) as i16;
+    place += hertz;
+    if place >= RATE { place -= RATE; }
+    left -= 1;
+    if left % FOR_STEP == 0 { hertz = between(hertz + slide, 20, 10000); }
+    k += 1;
+  }
+  voices[v * 6 + 1] = place;
+  voices[v * 6 + 2] = hertz;
+  voices[v * 6 + 5] = left;
+}
+
+// The next `count` numbers that are heard.
+fn mix(mut voices: [i32; VOICES * 6], mut sum: [i16; SAMPLES], count: i32)
+  requires 0 <= count and count <= SAMPLES
+{
+  let mut k = 0;
+  while k < SAMPLES
+    invariant 0 <= k and k <= SAMPLES
+    invariant forall i in 0..k: sum[i] == 0
+    decreases SAMPLES - k
+  { sum[k] = 0; k += 1; }
+  let mut v = 0;
+  while v < VOICES
+    invariant 0 <= v and v <= VOICES
+    invariant forall i in 0..SAMPLES: -5000 * v <= sum[i] and sum[i] <= 5000 * v
+    decreases VOICES - v
+  {
+    if voices[v * 6 + 5] > 0 { add_voice(mut voices, v, mut sum, count, 5000 * v); }
+    v += 1;
+  }
+}
+
+// ---- A sound file (.wav) ----
+
+fn low_first(mut to: [u8], at: u64, n: u64)
+  requires at <= 1_000_000_000 and at + 4 <= to.len and n < 4294967296
+{
+  to[at] = (n % 256) as u8;
+  to[at + 1] = (n / 256 % 256) as u8;
+  to[at + 2] = (n / 65536 % 256) as u8;
+  to[at + 3] = (n / 16777216) as u8;
+}
+
+// Puts the first `count` numbers behind the `size` bytes that `file` has, as long as there is room. Gives its new size.
+fn record(mut file: [u8], size: u64, sum: [i16; SAMPLES], count: i32) -> (r: u64)
+  requires 0 <= count and count <= SAMPLES and size <= file.len
+  ensures size <= r and r <= file.len
+{
+  if file.len - size < 2 * count as u64 { return size; }
+  let mut k = 0;
+  while k < count
+    invariant 0 <= k
+    decreases count - k
+  {
+    let n = if sum[k] < 0 { sum[k] as i32 + 65536 } else { sum[k] as i32 };
+    file[size + 2 * k as u64] = (n % 256) as u8;
+    file[size + 2 * k as u64 + 1] = (n / 256) as u8;
+    k += 1;
+  }
+  return size + 2 * count as u64;
+}
+
+// The first 44 bytes of such a file, with `size` bytes in all.
+fn sound_head(mut to: [u8], size: u64)
+  requires 44 <= size and size <= to.len and size <= 1_000_000_000
+{
+  let words = "RIFF....WAVEfmt ....................data....";
+  let mut k = 0;
+  while k < 44 invariant 0 <= k decreases 44 - k { to[k] = words[k]; k += 1; }
+  low_first(mut to, 4, size - 8);
+  low_first(mut to, 16, 16);
+  low_first(mut to, 20, 65537);
+  low_first(mut to, 24, RATE);
+  low_first(mut to, 28, 2 * RATE);
+  low_first(mut to, 32, 1048578);
+  low_first(mut to, 40, size - 44);
+}

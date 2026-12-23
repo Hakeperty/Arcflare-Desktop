@@ -1,0 +1,36 @@
+// Keys by their place on the keyboard, the same for every language. The window (window.arcp) and scripts (play.arcp) both use these.
+const KEY_ESCAPE = 9;
+const KEY_ENTER = 36;
+const KEY_SPACE = 65;
+const KEY_W = 25;
+const KEY_A = 38;
+const KEY_S = 39;
+const KEY_D = 40;
+const KEY_UP = 111;
+const KEY_LEFT = 113;
+const KEY_RIGHT = 114;
+const KEY_DOWN = 116;
+
+// What is in keys[k]: 1 the key is down, 2 it went down since the last step, 3 both.
+
+// Is this key down, or was it since the last step?
+fn held(keys: [u8; 256], key: u8) -> (r: bool) = keys[key] > 0;
+
+// Did it go down since the last step?
+fn pressed(keys: [u8; 256], key: u8) -> (r: bool) = keys[key] >= 2;
+
+fn key_event(mut keys: [u8; 256], key: u8, down: bool) {
+  if down { if keys[key] % 2 == 0 { keys[key] = 3; } } else { keys[key] = if keys[key] >= 2 { 2 } else { 0 }; }
+}
+
+// After each step of the game: what was new is old now.
+fn settle(mut keys: [u8; 256])
+  ensures forall k in 0..256: keys[k] <= 1
+{
+  let mut k = 0;
+  while k < 256
+    invariant 0 <= k and k <= 256
+    invariant forall i in 0..k: keys[i] <= 1
+    decreases 256 - k
+  { keys[k] = keys[k] % 2; k += 1; }
+}

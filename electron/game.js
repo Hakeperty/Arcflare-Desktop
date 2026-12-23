@@ -67,9 +67,11 @@ function writeGame(folder, name, text, before) {
 
 const TEMPLATE = path.join(__dirname, "game-template");
 
-/** A small game to start from. Never over an existing one. */
-function makeGame(folder) {
-  const { files } = readGame(TEMPLATE);
+/** A game to start from: "lanternfall", with pictures and a level, or "first", 50 lines. Both bring the library. Never over an existing one. */
+function makeGame(folder, kind) {
+  if (kind !== "lanternfall" && kind !== "first") throw new Error("no such game to start from");
+  const { files } = readGame(path.join(TEMPLATE, kind));
+  for (const [name, text] of Object.entries(readGame(path.join(TEMPLATE, "library")).files)) files[`library/${name}`] = text;
   const taken = Object.keys(files).find((f) => fs.existsSync(placeOf(folder, f)));
   if (taken) throw new Error(`this folder already has ${taken}`);
   for (const [name, text] of Object.entries(files)) writeGame(folder, name, text, null);
@@ -126,10 +128,11 @@ async function check(compiler, folder, signal) {
   return readCheck(folder, await run(compiler, ["check", "main.arcp", "--json"], folder, signal));
 }
 
-/** Prove, build and start the game with one level. Resolves when the game ends, or with the problems when it is not proven. */
+/** Prove, build and start the game, with art.txt and one level when it has them. Resolves when it ends, or with the problems when it is not proven. */
 async function play(compiler, folder, level, signal, onStage = () => {}) {
-  if (!/^levels\//.test(String(level))) throw new Error("choose a level to play");
-  for (const name of ["main.arcp", "art.txt", level]) if (!fs.existsSync(placeOf(folder, name))) throw new Error(`the game has no ${name}`);
+  if (level && !/^levels\//.test(String(level))) throw new Error("choose a level to play");
+  const inputs = level ? ["art.txt", level] : [];
+  for (const name of ["main.arcp", ...inputs]) if (!fs.existsSync(placeOf(folder, name))) throw new Error(`the game has no ${name}`);
   const root = fs.realpathSync(folder);
   const program = path.join(root, PROGRAM);
   for (const p of [path.dirname(program), program]) {
@@ -147,7 +150,7 @@ async function play(compiler, folder, level, signal, onStage = () => {}) {
     return r;
   }
   onStage("playing");
-  const ended = await run(program, ["art.txt", level], root, signal);
+  const ended = await run(program, inputs, root, signal);
   if (ended.code !== 0 && !signal?.aborted) {
     throw Object.assign(new Error(`the game stopped with ${ended.killedBy || ended.code}`), { stderr: (ended.stderr + ended.stdout).slice(-2000) });
   }

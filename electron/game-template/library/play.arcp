@@ -1,0 +1,157 @@
+// Chance and the clock of a game, and playing by a script without a window.
+use "keys.arcp";
+use "draw.arcp";
+use "words.arcp";
+
+// ---- Chance ----
+
+// Any number from low to high. The same `luck` gives the same numbers after it.
+fn random(mut luck: [i64; 1], low: i32, high: i32) -> (r: i32)
+  requires -1_000_000 <= low and low <= high and high <= 1_000_000
+  ensures low <= r and r <= high
+{
+  let seed = luck[0];
+  let old = if seed < 1 or seed > 2147483646 { 1 } else { seed };
+  let new = old * 48271 % 2147483647;
+  luck[0] = new;
+  let r = low + (new / 7 % (high - low + 1) as i64) as i32;
+  if r < low or r > high { return low; }
+  return r;
+}
+
+// ---- Time ----
+
+// A step of the game is 1/60 second, whatever the computer does. This gives how many are due now, from 0 to 5, and keeps in clock[0]
+// when the next one is. After a longer stop the rest is forgotten, so that a game never runs behind for long.
+const STEP = 16_666_667;
+const AGES = 9_000_000_000_000_000_000;
+fn steps_due(mut clock: [i64; 1], time: i64) -> (steps: i32)
+  requires 0 <= time
+  ensures 0 <= steps and steps <= 5
+{
+  let now = if time > AGES { AGES } else { time };
+  let mut next = clock[0];
+  if next < now - 5 * STEP or next > now + STEP { next = now; }
+  let mut steps: i32 = 0;
+  while steps < 5 and next <= now
+    invariant 0 <= steps and steps <= 5
+    invariant next <= now + STEP
+    decreases 5 - steps
+  { next += STEP; steps += 1; }
+  clock[0] = next;
+  return steps;
+}
+
+// ---- Playing by a script ----
+//
+//   1 seed 7          the number of a step, and what happens before it
+//   10 press left     left right up down space enter escape w a s d
+//   40 release left
+//   90 shot           writes what is drawn after this step to frame-00090.ppm
+//   200 quit          the game also ends after the last line
+//
+// The same script gives the same game each time, as fast as the computer can.
+
+// Places in `tape`.
+const TAPE_AT = 0;
+const TAPE_SHOT = 1;
+const TAPE_STOP = 2;
+const TAPE_FAULT = 3;
+
+fn key_named(data: [u8], from: u64, to: u64) -> (r: u8)
+  requires from <= to and to <= data.len
+{
+  if is(data, from, to, "left") { return KEY_LEFT; }
+  if is(data, from, to, "right") { return KEY_RIGHT; }
+  if is(data, from, to, "up") { return KEY_UP; }
+  if is(data, from, to, "down") { return KEY_DOWN; }
+  if is(data, from, to, "space") { return KEY_SPACE; }
+  if is(data, from, to, "enter") { return KEY_ENTER; }
+  if is(data, from, to, "escape") { return KEY_ESCAPE; }
+  if is(data, from, to, "w") { return KEY_W; }
+  if is(data, from, to, "a") { return KEY_A; }
+  if is(data, from, to, "s") { return KEY_S; }
+  if is(data, from, to, "d") { return KEY_D; }
+  return 0;
+}
+
+// Does one line, from its second word on. False when it is not known.
+fn script_line(data: [u8], from: u64, end: u64, mut keys: [u8; 256], mut luck: [i64; 1], mut tape: [i64; 4]) -> (r: bool)
+  requires from <= end and end <= data.len
+{
+  let word = word_start(data, from, end);
+  let after = word_end(data, word, end);
+  let what = word_start(data, after, end);
+  let last = word_end(data, what, end);
+  if is(data, word, after, "press") or is(data, word, after, "release") {
+    let key = key_named(data, what, last);
+    if key == 0 { return false; }
+    let down = is(data, word, after, "press");
+    key_event(mut keys, key, down);
+    return true;
+  }
+  if is(data, word, after, "seed") { let n = number_in(data, what, last); luck[0] = n as i64; return n >= 0; }
+  if is(data, word, after, "shot") { tape[TAPE_SHOT] = 1; return true; }
+  if is(data, word, after, "quit") { tape[TAPE_STOP] = 1; return true; }
+  return false;
+}
+
+// All lines for this step. Afterwards tape[TAPE_STOP] is 1 when the game ends before this step, and tape[TAPE_FAULT] when a line is not known.
+fn script_step(data: [u8], size: u64, step: i64, mut keys: [u8; 256], mut luck: [i64; 1], mut tape: [i64; 4])
+  requires size <= data.len and size <= 1_000_000_000
+{
+  let start = tape[TAPE_AT];
+  let mut at = size;
+  if 0 <= start and start <= size as i64 { at = start as u64; }
+  let mut more = true;
+  tape[TAPE_SHOT] = 0;
+  if at >= size { tape[TAPE_STOP] = 1; }
+  while more and at < size
+    invariant at <= size
+    decreases size - at + (if more { 1 } else { 0 })
+  {
+    let end = line_end(data, size, at);
+    let word = word_start(data, at, end);
+    let after = word_end(data, word, end);
+    let when = number_in(data, word, after);
+    if word == after or data[word] == 35 {
+      at = next_line(data, size, at);
+    } else if when as i64 > step {
+      more = false;
+    } else {
+      let good = when >= 0;
+      let known = script_line(data, after, end, mut keys, mut luck, mut tape);
+      if not good or not known { tape[TAPE_FAULT] = 1; tape[TAPE_STOP] = 1; more = false; }
+      at = next_line(data, size, at);
+    }
+  }
+  tape[TAPE_AT] = at as i64;
+}
+
+// Writes the screen as a picture: frame-00090.ppm in the current folder. Below 0 when that failed.
+fn write_shot(screen: [u8; PIXELS], colors: [u32; 256], step: i64) -> (failed: i64) {
+  let mut name = "frame-00000.ppm";
+  let mut rest = step;
+  let mut k: i32 = 10;
+  while k > 5 and rest > 0
+    invariant 5 <= k and k <= 10
+    decreases k
+  { name[k] = (48 + rest % 10) as u8; rest = rest / 10; k -= 1; }
+  let mut data = [0u8; PIXELS * 3 + 15];
+  let head = "P6 320 180 255\n";
+  let mut h = 0;
+  while h < 15 invariant 0 <= h decreases 15 - h { data[h] = head[h]; h += 1; }
+  let mut p = 0;
+  while p < PIXELS
+    invariant 0 <= p
+    decreases PIXELS - p
+  {
+    let c = colors[screen[p]];
+    data[15 + p * 3] = (c / 65536 % 256) as u8;
+    data[16 + p * 3] = (c / 256 % 256) as u8;
+    data[17 + p * 3] = (c % 256) as u8;
+    p += 1;
+  }
+  let failed = replace_file(name, data, PIXELS * 3 + 15);
+  return failed;
+}

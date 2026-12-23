@@ -3,19 +3,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { addFile, between, change, fill, freeLetter, importPixels, levelProblems, newLevel, placeTile, put, readArt, readLevel, redo, resizeLevel, startHistory, undo, writeArt, writeLevel, type Art, type Level, type Read } from "../../src/lib/game";
+import { addFile, between, change, fill, freeLetter, importPixels, isBlank, levelProblems, newLevel, placeTile, put, readArt, readLevel, redo, resizeLevel, startHistory, undo, writeArt, writeLevel, type Art, type Level, type Read } from "../../src/lib/game";
 
 const value = <T,>(r: Read<T>): T => { assert.ok(r.ok, r.ok ? "" : `line ${r.problem.line}: ${r.problem.text}`); return r.value; };
 const problem = (r: Read<unknown>) => { assert.ok(!r.ok); return r.problem; };
-const template = (f: string) => readFileSync(`electron/game-template/${f}`, "utf8");
+const template = (f: string) => readFileSync(`electron/game-template/lanternfall/${f}`, "utf8");
 const solid = Array(8).fill("aaaaaaaa").join("\n");
 const ART = `colors 1\na 1 2 3\n\ntile # solid\n${solid}\n\ntile S start\n${solid}\n\ntile D goal\n${solid}\n\ntile = ledge\n${solid}\n`;
 const level = (...rows: string[]): Level => ({ w: rows[0].length, h: rows.length, rows, notes: [], end: [] });
 
-test("the first game is read and written back letter for letter", () => {
+test("the game to start from is read and written back letter for letter, and its levels can be played", () => {
   assert.equal(writeArt(value(readArt(template("art.txt")))), template("art.txt"));
-  assert.equal(writeLevel(value(readLevel(template("levels/first.level")))), template("levels/first.level"));
-  assert.deepEqual(levelProblems(value(readLevel(template("levels/first.level"))), value(readArt(template("art.txt")))), []);
+  for (const f of ["levels/hill1.level", "levels/hill2.level"]) {
+    assert.equal(writeLevel(value(readLevel(template(f)))), template(f));
+    assert.deepEqual(levelProblems(value(readLevel(template(f))), value(readArt(template("art.txt")))), []);
+  }
 });
 
 test("notes stay above their part, and Windows line ends are read", () => {
@@ -83,6 +85,11 @@ test("what is wrong with a level is named, with its place", () => {
   assert.match(said(level("S.D", ".##")), /no ground under the start/);
   assert.match(said(level("SSD", "###")), /more than one start/);
   assert.deepEqual(levelProblems(level("S?D", "###"), art)[0].at, { x: 1, y: 0 });
+});
+
+test("a tile without a picture is known, so the editor can show its sign", () => {
+  assert.ok(isBlank(["..", ".."]));
+  assert.ok(!isBlank(["..", ".a"]));
 });
 
 test("importing: known colors are used, new ones added, clear dots stay clear, frames follow each other", () => {

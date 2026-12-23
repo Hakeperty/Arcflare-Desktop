@@ -352,7 +352,7 @@ export type GameCheck = { proven: boolean; problems: GameProblem[] };
 export const game = {
   recent: () => call<string[]>("game:recent"),
   open: (folder: string) => call<GameFolder>("game:open", folder),
-  make: (folder: string) => call<GameFolder>("game:make", folder),
+  make: (folder: string, kind: "lanternfall" | "first") => call<GameFolder>("game:make", folder, kind),
   /** `before` is what the file held when it was read (null: new); leave it out to write over whatever is there. */
   write: (folder: string, name: string, text: string, before?: string | null) => call<void>("game:write", folder, name, text, before),
   /** Both are jobs whose result is a GameCheck. */

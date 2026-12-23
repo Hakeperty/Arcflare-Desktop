@@ -1,0 +1,109 @@
+// Bodies in a level of tiles: rectangles of at most 16 by 16 pixels that walk and fall, one pixel after the other.
+//
+// Proven: a body that was free before a move is free after it, however far it goes. So nothing is ever inside a wall.
+// Tested, not proven: that it stops only where it has to.
+use "numbers.arcp";
+
+const TILE = 8;
+const COLUMNS = 256;
+const ROWS = 64;
+const CELLS = COLUMNS * ROWS;
+
+// What a cell of the map is: the words of the game files, in this order.
+const NONE = 0;
+const SOLID = 1;
+const LEDGE = 2;
+const HURTS = 3;
+const TAKE = 4;
+const START = 5;
+const GOAL = 6;
+const WALKER = 7;
+
+// Do two rectangles share a pixel? Rectangles that only touch do not.
+fn overlaps(ax: i32, ay: i32, aw: i32, ah: i32, bx: i32, by: i32, bw: i32, bh: i32) -> (r: bool)
+  requires -10000 <= ax <= 10000 and -10000 <= ay <= 10000 and -10000 <= bx <= 10000 and -10000 <= by <= 10000
+  requires 0 <= aw <= 1000 and 0 <= ah <= 1000 and 0 <= bw <= 1000 and 0 <= bh <= 1000
+  = ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah;
+
+// Is this pixel of the level in a cell of this kind? Outside the map there is nothing.
+fn at_kind(map: [u8; CELLS], kind: u8, px: i32, py: i32) -> (r: bool)
+  = 0 <= px and px < COLUMNS * TILE and 0 <= py and py < ROWS * TILE and map[py / TILE * COLUMNS + px / TILE] == kind;
+
+// Is one row of a body free of walls? Its first, middle and last pixel are at most 8 from each other, and a cell is 8 wide, so
+// these three are in every cell that the row goes through.
+fn free_row(map: [u8; CELLS], x: i32, py: i32, w: i32) -> (r: bool)
+  requires -10000 <= x <= 10000 and 1 <= w <= 16
+  = not at_kind(map, SOLID, x, py) and not at_kind(map, SOLID, x + w / 2, py) and not at_kind(map, SOLID, x + w - 1, py);
+
+// Is no part of this body in a wall? The same in the other direction.
+fn free(map: [u8; CELLS], x: i32, y: i32, w: i32, h: i32) -> (r: bool)
+  requires -10000 <= x <= 10000 and -10000 <= y <= 10000 and 1 <= w <= 16 and 1 <= h <= 16
+  = free_row(map, x, y, w) and free_row(map, x, y + h / 2, w) and free_row(map, x, y + h - 1, w);
+
+// Where a body comes that goes `by` pixels to the right, or to the left when `by` is below 0: as far as there is no wall in the way.
+fn walk(map: [u8; CELLS], x: i32, y: i32, w: i32, h: i32, by: i32) -> (r: i32)
+  requires -5000 <= x <= 5000 and -5000 <= y <= 5000 and 1 <= w <= 16 and 1 <= h <= 16 and -100 <= by <= 100
+  requires free(map, x, y, w, h)
+  ensures free(map, r, y, w, h)
+  ensures (by >= 0 implies x <= r <= x + by) and (by <= 0 implies x + by <= r <= x)
+{
+  let goal = x + by;
+  let mut at = x;
+  while at != goal
+    invariant (by >= 0 implies x <= at <= goal) and (by <= 0 implies goal <= at <= x)
+    invariant free(map, at, y, w, h)
+    decreases if by >= 0 { goal - at } else { at - goal }
+  {
+    let next = if by > 0 { at + 1 } else { at - 1 };
+    if not free(map, next, y, w, h) { return at; }
+    at = next;
+  }
+  return at;
+}
+
+// Is there ground right under these feet: a wall, or the top of a ledge? py is the first row below the body.
+fn stands(map: [u8; CELLS], x: i32, py: i32, w: i32) -> (r: bool)
+  requires -10000 <= x <= 10000 and 1 <= w <= 16
+  = not free_row(map, x, py, w)
+    or py % TILE == 0 and (at_kind(map, LEDGE, x, py) or at_kind(map, LEDGE, x + w / 2, py) or at_kind(map, LEDGE, x + w - 1, py));
+
+// The same as `walk`, down, or up when `by` is below 0. A ledge holds only what comes from above.
+fn fall(map: [u8; CELLS], x: i32, y: i32, w: i32, h: i32, by: i32) -> (r: i32)
+  requires -5000 <= x <= 5000 and -5000 <= y <= 5000 and 1 <= w <= 16 and 1 <= h <= 16 and -100 <= by <= 100
+  requires free(map, x, y, w, h)
+  ensures free(map, x, r, w, h)
+  ensures (by >= 0 implies y <= r <= y + by) and (by <= 0 implies y + by <= r <= y)
+{
+  let goal = y + by;
+  let mut at = y;
+  while at != goal
+    invariant (by >= 0 implies y <= at <= goal) and (by <= 0 implies goal <= at <= y)
+    invariant free(map, x, at, w, h)
+    decreases if by >= 0 { goal - at } else { at - goal }
+  {
+    if by > 0 and stands(map, x, at + h, w) { return at; }
+    let next = if by > 0 { at + 1 } else { at - 1 };
+    if not free(map, x, next, w, h) { return at; }
+    at = next;
+  }
+  return at;
+}
+
+// The first cell of this kind that the body is in, or -1.
+fn touches(map: [u8; CELLS], kind: u8, x: i32, y: i32, w: i32, h: i32) -> (cell: i32)
+  requires -5000 <= x <= 5000 and -5000 <= y <= 5000 and 1 <= w <= 16 and 1 <= h <= 16
+  ensures -1 <= cell and cell < CELLS
+  ensures cell >= 0 implies map[cell] == kind
+{
+  let mut k = 0;
+  while k < 9
+    invariant 0 <= k
+    decreases 9 - k
+  {
+    let px = if k % 3 == 0 { x } else if k % 3 == 1 { x + w / 2 } else { x + w - 1 };
+    let py = if k / 3 == 0 { y } else if k / 3 == 1 { y + h / 2 } else { y + h - 1 };
+    if at_kind(map, kind, px, py) { return py / TILE * COLUMNS + px / TILE; }
+    k += 1;
+  }
+  return -1;
+}

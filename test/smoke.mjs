@@ -270,11 +270,11 @@ try {
   await checkStudioTab("game");
   const gameCheck = (name, ok, err) => results.push({ name: `studio › game › ${name}`, ok, errs: ok ? [] : [err] });
   const gameButton = (label) => `[...document.querySelectorAll("main button")].find((x) => x.offsetParent && x.textContent.trim() === ${JSON.stringify(label)})`;
-  const levelRows = () => readFileSync(join(gameDir, "levels", "first.level"), "utf8").split("\n").slice(2);
+  const levelRows = () => readFileSync(join(gameDir, "levels", "hill1.level"), "utf8").split("\n").slice(2);
   await until(`!!${gameButton("my-game")}`, "the recent game folder");
   await press("my-game");
-  await until(`!!${gameButton("make a game here")}`, "the offer to make a game");
-  await press("make a game here");
+  await until(`!!${gameButton("start from Lanternfall")}`, "the offer to make a game");
+  await press("start from Lanternfall");
   await until(`!!document.querySelector("canvas.game-canvas")`, "the level");
   const cell = async (x, y) => {
     const at = await evaluate(`(() => { const r = document.querySelector("canvas.game-canvas").getBoundingClientRect(); return [r.x + ${x} * 16 + 8, r.y + ${y} * 16 + 8]; })()`);
@@ -297,16 +297,16 @@ try {
   await clickNav("studio");
   await checkStudioTab("game");
   await until(`!!${gameButton("save")}`, "the unsaved change after leaving the studio");
-  writeFileSync(join(gameDir, "levels", "first.level"), "level 1 1\n.\n");
+  writeFileSync(join(gameDir, "levels", "hill1.level"), "level 1 1\n.\n");
   await press("save");
   await until(`!!${gameButton("save over them")}`, "the warning that the file changed");
-  gameCheck("a level changed elsewhere is not overwritten", readFileSync(join(gameDir, "levels", "first.level"), "utf8") === "level 1 1\n.\n", "it was overwritten");
+  gameCheck("a level changed elsewhere is not overwritten", readFileSync(join(gameDir, "levels", "hill1.level"), "utf8") === "level 1 1\n.\n", "it was overwritten");
   await press("save over them");
   gameCheck("an unsaved change outlives leaving the studio", levelRows()[3][5] === "#", `the row is ${levelRows()[3]}`);
   await press("art.txt");
   await until(`!!document.querySelector('canvas[aria-label^="Tile #"]')`, "the tile being drawn");
   await press("main.arcp");
-  gameCheck("the program is shown as text", await evaluate(`document.querySelector(".game-text textarea").value.includes("fn main()")`), "the program text is missing");
+  gameCheck("the program is shown as text", await evaluate(`document.querySelector(".game-text textarea").value.includes("fn main(")`), "the program text is missing");
   // Keyboard switching (Ctrl+1 → home) goes through the same state.
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");

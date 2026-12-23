@@ -312,7 +312,7 @@ handle("game:open", (folder) => {
   rememberFolder(r.folder, GAMES);
   return r;
 });
-handle("game:make", (folder) => game.makeGame(gameFolder(folder)));
+handle("game:make", (folder, kind) => game.makeGame(gameFolder(folder), kind));
 handle("game:write", (folder, name, text, before) => game.writeGame(gameFolder(folder), name, text, before));
 handle("game:check", (folder) => {
   const dir = gameFolder(folder), arc = compiler();

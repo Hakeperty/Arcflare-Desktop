@@ -1,0 +1,11 @@
+// Small helpers for numbers.
+
+// The nearest number to v from low to high.
+fn between(v: i32, low: i32, high: i32) -> (r: i32) = if v < low { low } else if v > high { high } else { v };
+
+// A position with 1/256 pixel is a pixel and a part. The pixels in such a number, rounded down, and the part that is left.
+fn whole(fine: i32) -> (r: i32) = if fine >= 0 { fine / 256 } else { (fine + 1) / 256 - 1 };
+fn part(fine: i32) -> (r: i32)
+  ensures 0 <= r < 256
+  ensures r == fine - 256 * whole(fine)
+{ if fine >= 0 { return fine % 256; } return (fine + 1) % 256 + 255; }

@@ -53,6 +53,7 @@ export function GameTab({ active }: { active: boolean }) {
     setFolder(dir); setHist(startHistory(now)); setSaved(was);
     setLevelFile((l) => (l in now ? l : Object.keys(now).filter((n) => n.endsWith(".level")).sort()[0] ?? ""));
     setTextFile((t) => (t in now ? t : "main.arcp" in now ? "main.arcp" : Object.keys(now)[0] ?? ""));
+    if (!("art.txt" in now)) setMode("text"); // a game that is only a program
     setChecked(null); setConflict(false); setErr(""); setLeaving(null);
   }, []);
 
@@ -82,9 +83,9 @@ export function GameTab({ active }: { active: boolean }) {
     try { const dir = await api.pickFile({ directory: true, title: "A folder with a game, or an empty one for a new game" }); if (dir) settle(() => openFolder(dir)); } catch (e) { setErr((e as Error).message); }
   };
   const close = () => settle(() => { try { localStorage.removeItem(STORE); } catch { /* blocked */ } setFolder(null); setHist(startHistory({})); setSaved({}); setChecked(null); setLeaving(null); setErr(""); });
-  const make = async () => {
+  const make = async (kind: "lanternfall" | "first") => {
     setErr("");
-    try { const r = await game.make(folder!); take(r.folder, r.files); setMode("level"); } catch (e) { setErr((e as Error).message); }
+    try { const r = await game.make(folder!, kind); setMode("level"); take(r.folder, r.files); } catch (e) { setErr((e as Error).message); }
   };
 
   // ------------------------------------------------------------------ files ----
@@ -181,8 +182,8 @@ export function GameTab({ active }: { active: boolean }) {
             {recent.length > 0 && <div className="starters"><div className="label">recent</div>{recent.map((f) => <button key={f} className="starter" title={f} onClick={() => openFolder(f)}>{baseName(f)}</button>)}</div>}
           </EmptyState>
         ) : (
-          <EmptyState seed="studio-game" title={`No game in ${baseName(folder)} yet`} action={<><button className="btn primary" onClick={make}>make a game here</button><button className="btn" onClick={close}>other folder</button></>}>
-            This puts a small working game in the folder: a program, a file with pictures and a first level.
+          <EmptyState seed="studio-game" title={`No game in ${baseName(folder)} yet`} action={<><button className="btn primary" onClick={() => make("lanternfall")}>start from Lanternfall</button><button className="btn" onClick={() => make("first")}>start small</button><button className="btn" onClick={close}>other folder</button></>}>
+            Lanternfall is a whole platform game with pictures, sound and a level to paint on. Small is a window with a square that moves, in 50 lines, without pictures or levels. Both work at once and are yours to change.
           </EmptyState>
         )}
         {err && <div className="err" style={{ textAlign: "center" }}>{err}</div>}
@@ -192,11 +193,13 @@ export function GameTab({ active }: { active: boolean }) {
 
   const file = (n: string, on: boolean, fn: () => void) => (
     <button key={n} className={`game-file${on ? " on" : ""}`} aria-current={on || undefined} onClick={fn}>
-      <span className="truncate grow">{n.replace(/^levels\/|\.level$/g, "")}</span>
+      <span className="truncate grow">{n.replace(/^(levels|library)\/|\.level$/g, "")}</span>
       {problems.some((p) => p.file === n) && <span className="led err" role="img" aria-label="has an error" />}
       {texts[n] !== saved[n] && <span className="dim" title="not saved yet">changed</span>}
     </button>
   );
+  const program = (n: string) => file(n, mode === "text" && n === textFile, () => { setMode("text"); setTextFile(n); setGo(null); });
+  const programs = names.filter((n) => n.endsWith(".arcp")), library = programs.filter((n) => n.startsWith("library/"));
   /** The visual editors need files that can be read; when one cannot, its text is the place to repair it. */
   const broken = (n: string, what: { line: number; text: string } | null) => (
     <div className="game-main"><div className="empty" style={{ margin: 20 }}>
@@ -235,7 +238,10 @@ export function GameTab({ active }: { active: boolean }) {
         )}
         <Panel title="levels" bodyClass="game-list">{levels.map((n) => file(n, mode === "level" && n === levelFile, () => { setMode("level"); setLevelFile(n); }))}</Panel>
         <Panel title="pictures" bodyClass="game-list">{file("art.txt", mode === "pictures", () => setMode("pictures"))}</Panel>
-        <Panel title="program" bodyClass="game-list">{names.filter((n) => n.endsWith(".arcp")).map((n) => file(n, mode === "text" && n === textFile, () => { setMode("text"); setTextFile(n); setGo(null); }))}</Panel>
+        <Panel title="program" bodyClass="game-list">
+          {programs.filter((n) => !n.startsWith("library/")).map(program)}
+          {library.length > 0 && <details className="game-library" open={library.some((n) => problems.some((p) => p.file === n)) || undefined}><summary>library · {library.length} files</summary>{library.map(program)}</details>}
+        </Panel>
         <div className="row wrap" style={{ gap: 6 }}>
           <input className="input" style={{ flex: "1 0 100%" }} aria-label="name of a new file" placeholder="new name" value={name} onChange={(e) => setName(e.target.value)} />
           <button className="btn sm" disabled={!name} onClick={() => create("level")}>+ level</button>
@@ -246,7 +252,7 @@ export function GameTab({ active }: { active: boolean }) {
           <button className="btn grow" disabled={running} title="saves, and proves the program" onClick={() => run("check")}>check</button>
           {job?.state === "running"
             ? <button className="btn danger grow" onClick={() => api.cancelJob(job.id)}>stop</button>
-            : <button className="btn primary grow" disabled={running || !levelFile} title={levelFile ? `saves, builds, and plays ${levelFile}` : "make a level first"} onClick={() => run("play")}>play</button>}
+            : <button className="btn primary grow" disabled={running} title={levelFile ? `saves, builds, and plays ${levelFile}` : "saves, builds and plays"} onClick={() => run("play")}>play</button>}
         </div>
         {job && job.kind === "game" && <JobStatus job={job} />}
         {checked && checked.result.proven && <div><span className="chip ok">proven</span></div>}

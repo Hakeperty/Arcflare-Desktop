@@ -181,6 +181,9 @@ export function resizeLevel(level: Level, w: number, h: number): Level {
   return { ...level, w, h, rows: [...more, ...rows.slice(Math.max(0, rows.length - h))] };
 }
 
+/** Nothing to see: the game draws a sprite there, as for most starts. The editor shows the sign instead. */
+export const isBlank = (rows: string[]) => rows.every((r) => /^\.*$/.test(r));
+
 /** A sign or color letter that is not used yet, or null when all are. */
 export const freeLetter = (used: string[]): string | null => LETTERS.find((l) => !used.includes(l)) ?? null;
 export const goodSpriteName = (name: string) => /^[a-z0-9_]{1,16}$/.test(name);

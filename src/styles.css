@@ -415,6 +415,8 @@ input[type="color"]::-webkit-color-swatch { border: none; }
 .game-file:hover, .game-pick:hover { color: var(--fg); background: var(--surface-2); }
 .game-file.on, .game-pick.on { color: var(--fg); background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .game-file:focus-visible, .game-pick:focus-visible, .game-frame:focus-visible, .game-color:focus-visible, .game-problems button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.game-library summary { padding: 5px 8px; cursor: pointer; font-size: 12px; color: var(--muted-2); }
+.game-library summary:hover { color: var(--fg); }
 .game-pick small { display: block; font: 11px var(--sans); color: var(--muted-2); }
 .game-grid, .game-colors { display: flex; flex-wrap: wrap; gap: 6px; }
 .game-grid { padding: 10px; }

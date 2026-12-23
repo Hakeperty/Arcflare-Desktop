@@ -18,10 +18,20 @@ const script = (text) => { const p = join(tmp, `s${++n}`); writeFileSync(p, `#!/
 
 test("a new game is made in an empty folder, and never over a game that is there", () => {
   const d = folder();
-  assert.deepEqual(Object.keys(game.makeGame(d).files).sort(), ["art.txt", "levels/first.level", "main.arcp"]);
+  assert.deepEqual(Object.keys(game.makeGame(d, "lanternfall").files).filter((f) => !f.startsWith("library/")).sort(), ["art.txt", "levels/hill1.level", "levels/hill2.level", "main.arcp"]);
   writeFileSync(join(d, "main.arcp"), "mine");
-  assert.throws(() => game.makeGame(d), /already has/);
+  assert.throws(() => game.makeGame(d, "lanternfall"), /already has/);
   assert.equal(readFileSync(join(d, "main.arcp"), "utf8"), "mine");
+  assert.throws(() => game.makeGame(folder(), "../lanternfall"), /no such game/);
+});
+
+test("every file that a new game uses is there", () => {
+  for (const kind of ["lanternfall", "first"]) {
+    const { files } = game.makeGame(folder(), kind);
+    for (const [name, text] of Object.entries(files)) {
+      for (const [, used] of name.endsWith(".arcp") ? text.matchAll(/^use "(.+)";/gm) : []) assert.ok(files[name.startsWith("library/") ? `library/${used}` : used], `${name} uses ${used}`);
+    }
+  }
 });
 
 test("only names of game files are written", () => {
@@ -57,7 +67,7 @@ test("links that lead out of the folder are neither read nor written", posix, ()
 
 test("problems of the compiler are read, and a strange answer is told", posix, async () => {
   const d = folder();
-  game.makeGame(d);
+  game.makeGame(d, "lanternfall");
   const said = { proven: false, problems: [{ file: "main.arcp", line: 4, column: 2, code: "AP0303", text: "not proven", hint: "h", example: { x: 5 } }, { file: "/etc/passwd", line: 1 }] };
   const r = await game.check(script(`echo '${JSON.stringify(said)}'; exit 1`), d);
   assert.equal(r.proven, false);
@@ -68,15 +78,17 @@ test("problems of the compiler are read, and a strange answer is told", posix, a
 
 test("play builds, then starts the game with the art and the level; a failed build never starts an old one", posix, async () => {
   const d = folder();
-  game.makeGame(d);
+  game.makeGame(d, "lanternfall");
   const good = script(`[ "$1" = build ] && printf '#!/bin/sh\\necho "$@" > played\\n' > "$4" && chmod +x "$4"`);
   const stages = [];
-  assert.deepEqual(await game.play(good, d, "levels/first.level", undefined, (s) => stages.push(s)), { proven: true, problems: [] });
-  assert.equal(readFileSync(join(d, "played"), "utf8"), "art.txt levels/first.level\n");
+  assert.deepEqual(await game.play(good, d, "levels/hill1.level", undefined, (s) => stages.push(s)), { proven: true, problems: [] });
+  assert.equal(readFileSync(join(d, "played"), "utf8"), "art.txt levels/hill1.level\n");
   assert.deepEqual(stages, ["proving and building", "playing"]);
+  await game.play(good, d, "");
+  assert.equal(readFileSync(join(d, "played"), "utf8"), "\n");
   rmSync(join(d, "played"));
   const bad = script(`[ "$1" = check ] && echo '{"proven":false,"problems":[{"line":1,"text":"no"}]}'; exit 1`);
-  assert.equal((await game.play(bad, d, "levels/first.level")).problems[0].file, "main.arcp");
+  assert.equal((await game.play(bad, d, "levels/hill1.level")).problems[0].file, "main.arcp");
   assert.ok(!existsSync(join(d, "played")) && !existsSync(join(d, "build", "game")));
   await assert.rejects(game.play(good, d, "levels/none.level"), /has no levels\/none/);
   await assert.rejects(game.play(good, d, "main.arcp"), /choose a level/);
@@ -84,11 +96,11 @@ test("play builds, then starts the game with the art and the level; a failed bui
 
 test("a game that crashes is told, and stop ends a running game", posix, async () => {
   const d = folder();
-  game.makeGame(d);
+  game.makeGame(d, "lanternfall");
   const makes = (body) => script(`printf '#!/bin/sh\\n${body}\\n' > "$4" && chmod +x "$4"`);
-  await assert.rejects(game.play(makes("exit 7"), d, "levels/first.level"), /stopped with 7/);
+  await assert.rejects(game.play(makes("exit 7"), d, "levels/hill1.level"), /stopped with 7/);
   const ac = new AbortController(), start = Date.now();
-  await game.play(makes("sleep 30"), d, "levels/first.level", ac.signal, (s) => { if (s === "playing") setTimeout(() => ac.abort(), 100); });
+  await game.play(makes("sleep 30"), d, "levels/hill1.level", ac.signal, (s) => { if (s === "playing") setTimeout(() => ac.abort(), 100); });
   assert.ok(Date.now() - start < 5000);
 });
 

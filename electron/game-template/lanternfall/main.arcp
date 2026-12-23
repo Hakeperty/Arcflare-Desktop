@@ -1,0 +1,655 @@
+// Lanternfall: light every lantern, then go through the door. Left and right or A and D to walk, space or up to jump. Moths fall when
+// something lands on them.
+//
+//   game art.txt levels/hill1.level                      in a window. After hill1 comes hill2, as long as there is such a file
+//   game art.txt levels/hill1.level "" best.txt          the same, and the best times are kept in best.txt
+//   game art.txt levels/hill1.level keys.txt             by a script, without a window: see library/play.arcp
+//
+// Proven for every level and every way of playing: the hero is never inside a wall, no number overflows, nothing is read or written
+// outside an array, and every step ends.
+use "library/numbers.arcp";
+use "library/bodies.arcp";
+use "library/draw.arcp";
+use "library/assets.arcp";
+use "library/keys.arcp";
+use "library/play.arcp";
+use "library/save.arcp";
+use "library/sound.arcp";
+use "library/wire.arcp";
+use "library/window.arcp";
+use "library/speaker.arcp";
+
+// The colors that the program itself draws with; art.txt says what they look like.
+const NIGHT = 110;   // n
+const HILL = 109;    // m
+const PAPER = 119;   // w
+const GLOW = 121;    // y
+const DARK = 107;    // k
+const RED = 114;     // r
+
+// The hero is 10 wide and 15 high; his picture is 12 by 16.
+const W = 10;
+const H = 15;
+
+// Where the hero is and where he started, in pixels of the level: the places in `at`.
+const X = 0;
+const Y = 1;
+const START_X = 2;
+const START_Y = 3;
+
+// What else the game remembers, in `s`.
+const X_PART = 0;     // 1/256 pixels
+const Y_PART = 1;
+const X_SPEED = 2;    // in 1/256 pixel for each step
+const Y_SPEED = 3;
+const FLOOR = 4;      // steps since there was ground under the feet
+const WISH = 5;       // steps for which a jump is still wanted
+const LEFT = 6;       // 1 when he looks to the left
+const SAFE = 7;       // steps for which nothing hurts
+const LIVES = 8;
+const LIT = 9;        // lanterns
+const ALL = 10;
+const SCENE = 11;
+const STEPS = 12;     // since the start of this scene
+const HEARD = 13;     // the sound that this step wants: see `sounds`
+const TIME = 14;      // steps since this level began
+const BEST = 15;      // the fewest steps for it, or 0
+const ONWARD = 16;    // 1 when the next level is wanted
+const SIZE = 20;
+
+const TITLE = 0;
+const PLAYING = 1;
+const WON = 2;
+const LOST = 3;
+
+const JUMP = 1;
+const LIGHT = 2;
+const HIT = 3;
+const STAMP = 4;
+const DOOR = 5;
+
+const MOTHS = 16;     // three numbers for each: x, y, and -1, 1 or 0 for where it goes
+
+// These stay true all the time.
+fn well(s: [i32; SIZE]) -> (r: bool)
+  = 0 <= s[X_PART] and s[X_PART] <= 255 and 0 <= s[Y_PART] and s[Y_PART] <= 255
+    and -400 <= s[X_SPEED] and s[X_SPEED] <= 400 and -1100 <= s[Y_SPEED] and s[Y_SPEED] <= 1400;
+fn inside(at: [i32; 4]) -> (r: bool)
+  = -200 <= at[X] and at[X] <= 2100 and -200 <= at[Y] and at[Y] <= 700
+    and -200 <= at[START_X] and at[START_X] <= 2100 and -200 <= at[START_Y] and at[START_Y] <= 700;
+
+// Left and right: faster with a key, slower without.
+fn new_speed(speed: i32, left: bool, right: bool) -> (r: i32)
+  requires -400 <= speed and speed <= 400
+  ensures -400 <= r and r <= 400
+{
+  if left and not right { return between(speed - 40, -400, 400); }
+  if right and not left { return between(speed + 40, -400, 400); }
+  return speed * 3 / 4;
+}
+
+// Where he comes, inside the level and in no wall.
+fn goes(map: [u8; CELLS], x: i32, y: i32, by: i32, wide: i32) -> (r: i32)
+  requires -200 <= x <= 2100 and -200 <= y <= 700 and -100 <= by <= 100 and 1 <= wide <= COLUMNS
+  requires free(map, x, y, W, H)
+  ensures free(map, r, y, W, H) and -200 <= r <= 2100
+{
+  let to = walk(map, x, y, W, H, by);
+  if to < 0 or to > wide * TILE - W { return x; }
+  return to;
+}
+
+fn drops(map: [u8; CELLS], x: i32, y: i32, by: i32) -> (r: i32)
+  requires -200 <= x <= 2100 and -200 <= y <= 700 and -100 <= by <= 100
+  requires free(map, x, y, W, H)
+  ensures free(map, x, r, W, H) and -200 <= r <= 700
+{
+  let to = fall(map, x, y, W, H, by);
+  if to < -200 or to > 700 { return y; }
+  return to;
+}
+
+fn walks(map: [u8; CELLS], keys: [u8; 256], wide: i32, x: i32, y: i32, mut s: [i32; SIZE]) -> (to: i32)
+  requires well(s) and 1 <= wide and wide <= COLUMNS and -200 <= x and x <= 2100 and -200 <= y and y <= 700
+  requires free(map, x, y, W, H)
+  ensures well(s) and -200 <= to and to <= 2100
+  ensures free(map, to, y, W, H)
+{
+  let left = held(keys, KEY_LEFT) or held(keys, KEY_A);
+  let right = held(keys, KEY_RIGHT) or held(keys, KEY_D);
+  let speed = new_speed(s[X_SPEED], left, right);
+  let fine = s[X_PART] + speed;
+  let to = goes(map, x, y, whole(fine), wide);
+  let stopped = to != x + whole(fine);
+  s[X_PART] = if stopped { 0 } else { part(fine) };
+  s[X_SPEED] = if stopped { 0 } else { speed };
+  s[LEFT] = if left == right { s[LEFT] } else if left { 1 } else { 0 };
+  return to;
+}
+
+fn jumps(map: [u8; CELLS], keys: [u8; 256], x: i32, y: i32, mut s: [i32; SIZE]) -> (to: i32)
+  requires well(s) and -200 <= x and x <= 2100 and -200 <= y and y <= 700
+  requires free(map, x, y, W, H)
+  ensures well(s) and -200 <= to and to <= 700
+  ensures free(map, x, to, W, H)
+{
+  let ground = s[Y_SPEED] >= 0 and stands(map, x, y + H, W);
+  let floor = if ground { 0 } else { between(s[FLOOR], 0, 100) + 1 };
+  let again = pressed(keys, KEY_SPACE) or pressed(keys, KEY_UP) or pressed(keys, KEY_W);
+  let kept = held(keys, KEY_SPACE) or held(keys, KEY_UP) or held(keys, KEY_W);
+  let wish = if again { 6 } else { between(s[WISH], 1, 6) - 1 };
+  // A jump works a little before the feet are down, and a little after the edge.
+  let jump = wish > 0 and floor < 6;
+  let falling = if ground { 0 } else { between(s[Y_SPEED] + 50, -1100, 1400) };
+  let speed = if jump { -1000 } else if falling < -400 and not kept { -400 } else { falling };
+  s[FLOOR] = if jump { 100 } else { floor };
+  s[WISH] = if jump { 0 } else { wish };
+  if jump { s[HEARD] = JUMP; }
+  let fine = s[Y_PART] + speed;
+  let to = drops(map, x, y, whole(fine));
+  let stopped = to != y + whole(fine);
+  s[Y_PART] = if stopped { 0 } else { part(fine) };
+  s[Y_SPEED] = if stopped { 0 } else { speed };
+  return to;
+}
+
+// One life less.
+fn hurt(mut s: [i32; SIZE])
+  requires well(s)
+  ensures well(s)
+{
+  let lives = between(s[LIVES] - (if s[LIVES] > 0 { 1 } else { 0 }), 0, 9);
+  s[LIVES] = lives;
+  s[X_PART] = 0; s[Y_PART] = 0; s[X_SPEED] = 0; s[Y_SPEED] = 0;
+  s[SAFE] = 90;
+  s[HEARD] = HIT;
+  if lives == 0 { s[SCENE] = LOST; s[STEPS] = 0; }
+}
+
+// Takes the lantern in this cell away, so that it is taken once.
+fn lights(mut things: [u8; CELLS], mut level: [u8; CELLS], cell: i32, mut s: [i32; SIZE])
+  requires 0 <= cell and cell < CELLS and well(s)
+  ensures well(s)
+{
+  things[cell] = NONE;
+  level[cell] = 42;
+  s[LIT] = between(s[LIT], 0, CELLS) + 1;
+  s[HEARD] = LIGHT;
+}
+
+// Moths walk on what they stand on and turn at its end. `true` when one touches the hero from the side.
+fn moths_walk(map: [u8; CELLS], mut moths: [i32; MOTHS * 3], step: i32, hx: i32, hy: i32, mut s: [i32; SIZE]) -> (hit: bool)
+  requires well(s) and -200 <= hx and hx <= 2100 and -200 <= hy and hy <= 700
+  ensures well(s)
+{
+  let mut hit = false;
+  let mut stamped = false;
+  let falls = s[Y_SPEED] > 0;
+  let mut m = 0;
+  while m < MOTHS
+    invariant 0 <= m
+    decreases MOTHS - m
+  {
+    let way = moths[m * 3 + 2];
+    if way != 0 {
+      let x = between(moths[m * 3], 0, 2048);
+      let y = between(moths[m * 3 + 1], 0, 512);
+      if step % 2 == 0 {
+        let to = if way > 0 { x + 1 } else { x - 1 };
+        let front = if way > 0 { to + 7 } else { to };
+        if to < 0 or not free(map, to, y, 8, 8) or not stands(map, front, y + 8, 1) { moths[m * 3 + 2] = -between(way, -1, 1); } else { moths[m * 3] = to; }
+      }
+      if overlaps(hx, hy, W, H, x, y, 8, 8) {
+        if falls and hy + H <= y + 6 { moths[m * 3 + 2] = 0; stamped = true; } else { hit = true; }
+      }
+    }
+    m += 1;
+  }
+  if stamped { s[Y_SPEED] = -700; s[HEARD] = STAMP; return false; }
+  return hit;
+}
+
+// What he touches: lanterns, thorns, moths and the door. True when he has to go back to the start.
+fn meets(mut things: [u8; CELLS], mut level: [u8; CELLS], high: i32, x: i32, y: i32, hit: bool, mut s: [i32; SIZE]) -> (back: bool)
+  requires well(s) and 1 <= high and high <= ROWS and -200 <= x and x <= 2100 and -200 <= y and y <= 700
+  ensures well(s)
+{
+  let safe = between(s[SAFE], 0, 90);
+  let thorn = touches(things, HURTS, x, y, W, H);
+  let lantern = touches(things, TAKE, x, y, W, H);
+  let door = touches(things, GOAL, x, y, W, H);
+  s[SAFE] = if safe > 0 { safe - 1 } else { 0 };
+  if lantern >= 0 { lights(mut things, mut level, lantern, mut s); }
+  if y > high * TILE + 16 or (safe == 0 and (hit or thorn >= 0)) { hurt(mut s); return true; }
+  if door >= 0 and s[LIT] >= s[ALL] { s[SCENE] = WON; s[STEPS] = 0; s[HEARD] = DOOR; }
+  return false;
+}
+
+// One step of playing. `map` never changes, and `things` is what is left of it.
+fn plays(map: [u8; CELLS], mut things: [u8; CELLS], mut level: [u8; CELLS], keys: [u8; 256], wide: i32, high: i32, mut moths: [i32; MOTHS * 3], mut s: [i32; SIZE], mut at: [i32; 4]) -> (back: bool)
+  requires well(s) and 1 <= wide and wide <= COLUMNS and 1 <= high and high <= ROWS
+  requires inside(at) and free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+  ensures well(s)
+  ensures inside(at) and free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+{
+  let start_x = at[START_X];
+  let start_y = at[START_Y];
+  let old_y = at[Y];
+  let x = walks(map, keys, wide, at[X], old_y, mut s);
+  let y = jumps(map, keys, x, old_y, mut s);
+  let step = between(s[STEPS], 0, 1_000_000_000);
+  let hit = moths_walk(map, mut moths, step, x, y, mut s);
+  let back = meets(mut things, mut level, high, x, y, hit, mut s);
+  // Each way has its own `return`, so that the proof looks at one after the other.
+  if back { at[X] = start_x; at[Y] = start_y; return true; }
+  at[X] = x; at[Y] = y;
+  return false;
+}
+
+// ---- The start ----
+
+fn copy(from: [u8; CELLS], mut to: [u8; CELLS]) {
+  let mut k = 0;
+  while k < CELLS invariant 0 <= k decreases CELLS - k { to[k] = from[k]; k += 1; }
+}
+
+fn count(map: [u8; CELLS], kind: u8) -> (n: i32)
+  ensures 0 <= n and n <= CELLS
+{
+  let mut n = 0;
+  let mut k = 0;
+  while k < CELLS
+    invariant 0 <= k
+    invariant 0 <= n and n <= k and n <= CELLS
+    decreases CELLS - k
+  { if map[k] == kind { n += 1; } k += 1; }
+  return n;
+}
+
+// Puts everything where the level says. False when it has no start, or a wall is there.
+fn begin(first: [u8; CELLS], rules: [u8; SIGNS], mut level: [u8; CELLS], mut map: [u8; CELLS], mut moths: [i32; MOTHS * 3], mut s: [i32; SIZE], mut at: [i32; 4]) -> (good: bool)
+  ensures good implies well(s) and inside(at)
+  ensures good implies free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+{
+  copy(first, mut level);
+  make_map(level, rules, mut map);
+  let mut m = 0;
+  while m < MOTHS
+    invariant 0 <= m
+    decreases MOTHS - m
+  {
+    let cell = take_cell(mut map, mut level, WALKER);
+    moths[m * 3] = between(cell, 0, CELLS - 1) % COLUMNS * TILE;
+    moths[m * 3 + 1] = between(cell, 0, CELLS - 1) / COLUMNS * TILE;
+    moths[m * 3 + 2] = if cell < 0 { 0 } else { -1 };
+    m += 1;
+  }
+  let start = take_cell(mut map, mut level, START);
+  if start < 0 { return false; }
+  let mut k = 0;
+  while k < SIZE invariant 0 <= k decreases SIZE - k { s[k] = 0; k += 1; }
+  let x = start % COLUMNS * TILE;
+  let y = start / COLUMNS * TILE + TILE - H;
+  if not free(map, x, y, W, H) { return false; }
+  s[ALL] = count(map, TAKE);
+  s[LIVES] = 3;
+  at[X] = x;
+  at[Y] = y;
+  at[START_X] = x;
+  at[START_Y] = y;
+  s[X_PART] = 0; s[Y_PART] = 0; s[X_SPEED] = 0; s[Y_SPEED] = 0;
+  return true;
+}
+
+// One step of the whole game: playing, or waiting for the key that starts it. False when the level cannot start.
+fn goes_on(first: [u8; CELLS], rules: [u8; SIGNS], mut map: [u8; CELLS], mut things: [u8; CELLS], mut level: [u8; CELLS], keys: [u8; 256], wide: i32, high: i32,
+           mut moths: [i32; MOTHS * 3], mut s: [i32; SIZE], mut at: [i32; 4]) -> (good: bool)
+  requires well(s) and 1 <= wide and wide <= COLUMNS and 1 <= high and high <= ROWS
+  requires inside(at) and free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+  ensures good implies well(s) and inside(at)
+  ensures good implies free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+{
+  s[HEARD] = 0;
+  s[STEPS] = between(s[STEPS], 0, 999_999_999) + 1;
+  if s[SCENE] == PLAYING {
+    s[TIME] = between(s[TIME], 0, 9_999_998) + 1;
+    let back = plays(map, mut things, mut level, keys, wide, high, mut moths, mut s, mut at);
+    return true;
+  }
+  if s[STEPS] <= 20 or not pressed(keys, KEY_SPACE) { return true; }
+  if s[SCENE] == WON { s[ONWARD] = 1; return true; }
+  let again = begin(first, rules, mut level, mut map, mut moths, mut s, mut at);
+  if not again { return false; }
+  things = map;
+  s[SCENE] = PLAYING;
+  return true;
+}
+
+// The next level: the last digit in its name one higher. False when there is no digit from 0 to 8.
+fn next_name(mut path: [u8; 4096]) -> (r: bool) {
+  let mut k = 4095;
+  while k > 0
+    invariant 0 <= k and k <= 4095
+    decreases k
+  {
+    let c = path[k];
+    if c >= 48 and c <= 56 { path[k] = c + 1; return true; }
+    if c == 57 or c == 47 { return false; }
+    k -= 1;
+  }
+  return false;
+}
+
+// Goes on to the next level when that is wanted, and after the last one back to the title and the first level. The hero is free before and after.
+// 0, or what is wrong: -1 a line of the file, -2 the start, and lower the numbers of the system less 10.
+fn moves_on(first_path: [u8; 4096], mut path: [u8; 4096], mut data: [u8; 2_000_000], mut colors: [u32; 256], mut tiles: [u8; SIGNS * 64], mut rules: [u8; SIGNS],
+            mut art: [u8; ART], mut sheet: [i32; SPRITES * 4], mut names: [u8; SPRITES * NAME], mut first: [u8; CELLS], mut info: [i32; 8],
+            mut map: [u8; CELLS], mut things: [u8; CELLS], mut level: [u8; CELLS], mut moths: [i32; MOTHS * 3], mut s: [i32; SIZE], mut at: [i32; 4]) -> (failed: i64)
+  requires well(s) and inside(at)
+  requires free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+  ensures failed == 0 implies well(s) and inside(at)
+  ensures failed == 0 implies free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+{
+  if s[ONWARD] != 1 { return 0; }
+  let mut scene = PLAYING;
+  let mut size = -2;
+  let named = next_name(mut path);
+  if named { data, size = read_file(path); }
+  if size < 0 {
+    path = first_path;
+    scene = TITLE;
+    data, size = read_file(path);
+  }
+  if size < 0 { return size - 10; }
+  let good = load(data, size as u64, mut colors, mut tiles, mut rules, mut art, mut sheet, mut names, mut first, mut info);
+  if not good { return -1; }
+  let again = begin(first, rules, mut level, mut map, mut moths, mut s, mut at);
+  if not again { return -2; }
+  things = map;
+  s[SCENE] = scene;
+  return 0;
+}
+
+// Reads the best time for this level, and writes this one when it is better. A level is known by the digit in its name.
+fn keeps_time(save_file: [u8; 4096], path: [u8; 4096], mut s: [i32; SIZE]) -> (failed: i64)
+  requires well(s)
+  ensures well(s)
+{
+  if save_file[0] == 0 { return 0; }
+  let mut name = "best0";
+  let mut k = 0;
+  while k < 4096
+    invariant 0 <= k
+    decreases 4096 - k
+  { if path[k] >= 48 and path[k] <= 57 { name[4] = path[k]; } k += 1; }
+  let mut data = [0u8; 4096];
+  let mut size = 0;
+  data, size = read_file(save_file);
+  // Only a file that is not there yet counts as an empty one. One that cannot be read is never written over.
+  if size < 0 and size != -2 { return size; }
+  let there = if size < 0 { 0 } else { size as u64 };
+  let best = value_of(data, there, name);
+  let time = between(s[TIME], 0, 9_999_999);
+  s[BEST] = if best > 0 and best < time { best } else { time };
+  if best > 0 and best <= time { return 0; }
+  let mut out = [0u8; 4096];
+  let n = with_value(data, there, name, time, mut out);
+  if n > 4096 { return -27; }
+  let failed = replace_file(save_file, out, n);
+  return failed;
+}
+
+// ---- What is heard and seen ----
+
+fn sounds(what: i32, mut voices: [i32; VOICES * 6]) {
+  if what == JUMP { play(mut voices, SQUARE, 260, 14, 1800, 14); }
+  if what == LIGHT { play(mut voices, SOFT, 660, 0, 3500, 10); play(mut voices, SOFT, 990, 4, 3000, 26); }
+  if what == HIT { play(mut voices, NOISE, 1800, -60, 3500, 24); play(mut voices, SQUARE, 200, -6, 2500, 24); }
+  if what == STAMP { play(mut voices, NOISE, 900, 0, 3000, 9); play(mut voices, SOFT, 300, 20, 3000, 12); }
+  if what == DOOR { play(mut voices, SOFT, 523, 0, 3000, 50); play(mut voices, SOFT, 659, 0, 3000, 60); play(mut voices, SOFT, 784, 0, 3000, 70); }
+}
+
+fn draw_sky(mut screen: [u8; PIXELS], camera_x: i32, camera_y: i32)
+  requires 0 <= camera_x and camera_x <= 2048 and -200 <= camera_y and camera_y <= 512
+{
+  clear(mut screen, NIGHT);
+  // Hills that are far away move less than the level.
+  let mut k = 0;
+  while k < 12
+    invariant 0 <= k
+    decreases 12 - k
+  {
+    let x = k * 90 - camera_x / 3;
+    let high = 30 + k * 37 % 50;
+    let mut row = 0;
+    while row < 10
+      invariant 0 <= row
+      decreases 10 - row
+    { rect(mut screen, x + row * 6, 170 - high * row / 10 - camera_y / 4 + 20, 120 - row * 12, high / 10 + 1 + 60, HILL); row += 1; }
+    k += 1;
+  }
+}
+
+fn draw_game(mut screen: [u8; PIXELS], level: [u8; CELLS], tiles: [u8; SIGNS * 64], art: [u8; ART], sheet: [i32; SPRITES * 4], hero: i32, moth: i32,
+             wide: i32, high: i32, moths: [i32; MOTHS * 3], s: [i32; SIZE], at: [i32; 4])
+  requires well(s) and inside(at) and 1 <= wide and wide <= COLUMNS and 1 <= high and high <= ROWS
+{
+  let step = between(s[STEPS], 0, 1_000_000_000);
+  let camera_x = between(at[X] - WIDTH / 2, 0, between(wide * TILE - WIDTH, 0, 2048));
+  let camera_y = if high * TILE <= HEIGHT { high * TILE - HEIGHT } else { between(at[Y] - 100, 0, high * TILE - HEIGHT) };
+  draw_sky(mut screen, camera_x, camera_y);
+  draw_level(mut screen, level, tiles, camera_x, camera_y);
+  let mut m = 0;
+  while m < MOTHS
+    invariant 0 <= m
+    decreases MOTHS - m
+  {
+    let way = moths[m * 3 + 2];
+    if way != 0 { sprite(mut screen, art, sheet, moth, step / 8, between(moths[m * 3], 0, 2048) - camera_x, between(moths[m * 3 + 1], 0, 512) - camera_y, way > 0); }
+    m += 1;
+  }
+  let frame = if s[FLOOR] > 5 { 3 } else if s[X_SPEED] > 60 or s[X_SPEED] < -60 { 1 + step / 6 % 2 } else { 0 };
+  if between(s[SAFE], 0, 90) / 5 % 2 == 0 { sprite(mut screen, art, sheet, hero, frame, at[X] - 1 - camera_x, at[Y] - 1 - camera_y, s[LEFT] == 1); }
+  // Above everything: lanterns and lives.
+  rect(mut screen, 0, 0, WIDTH, 11, DARK);
+  text(mut screen, 4, 2, 1, PAPER, "Lanterns");
+  number(mut screen, 76, 2, 1, GLOW, between(s[LIT], 0, 9999));
+  text(mut screen, 81, 2, 1, PAPER, "of");
+  number(mut screen, 111, 2, 1, GLOW, between(s[ALL], 0, 9999));
+  text(mut screen, 262, 2, 1, PAPER, "Lives");
+  number(mut screen, 304, 2, 1, RED, between(s[LIVES], 0, 9));
+}
+
+// A time in steps as seconds with a point.
+fn seconds(mut screen: [u8; PIXELS], x: i32, y: i32, steps: i32)
+  requires 60 <= x and x <= 300 and 0 <= y and y <= 200
+{
+  let tenths = between(steps, 0, 10_000_000) / 6;
+  number(mut screen, x - 12, y, 1, GLOW, tenths / 10);
+  text(mut screen, x - 12, y, 1, GLOW, ".");
+  number(mut screen, x, y, 1, GLOW, tenths % 10);
+}
+
+fn draw_words(mut screen: [u8; PIXELS], scene: i32, steps: i32, time: i32, best: i32)
+  requires 0 <= steps
+{
+  if scene == TITLE {
+    rect(mut screen, 50, 40, 220, 80, DARK);
+    text(mut screen, 64, 50, 3, GLOW, "Lantern");
+    text(mut screen, 190, 50, 3, PAPER, "fall");
+    text(mut screen, 62, 82, 1, PAPER, "Light every lantern, then find");
+    text(mut screen, 62, 92, 1, PAPER, "the door. Space or up to jump");
+    if steps / 30 % 2 == 0 { text(mut screen, 100, 107, 1, GLOW, "Press space to start"); }
+  }
+  if scene == WON {
+    rect(mut screen, 50, 50, 220, 76, DARK);
+    text(mut screen, 95, 58, 2, GLOW, "The hill is");
+    text(mut screen, 107, 76, 2, PAPER, "lit again");
+    text(mut screen, 100, 97, 1, PAPER, "Seconds");
+    seconds(mut screen, 190, 97, time);
+    if best > 0 { text(mut screen, 100, 107, 1, PAPER, "Best"); seconds(mut screen, 190, 107, best); }
+    text(mut screen, 88, 117, 1, GLOW, "Press space to go on");
+  }
+  if scene == LOST {
+    rect(mut screen, 50, 60, 220, 50, DARK);
+    text(mut screen, 82, 68, 2, RED, "It stays dark");
+    text(mut screen, 88, 92, 1, PAPER, "Press space to try again");
+  }
+}
+
+// ---- All of it ----
+
+fn main(art_file: [u8; 4096], level_file: [u8; 4096] = "", script_file: [u8; 4096] = "", save_file: [u8; 4096] = "") -> (code: u8) {
+  // The files.
+  let mut data = [0u8; 2_000_000];
+  let mut size = 0;
+  let mut colors = [0u32; 256];
+  let mut tiles = [CLEAR as u8; SIGNS * 64];
+  let mut rules = [0u8; SIGNS];
+  let mut art = [0u8; ART];
+  let mut sheet = [0i32; SPRITES * 4];
+  let mut names = [0u8; SPRITES * NAME];
+  let mut first = [CLEAR as u8; CELLS];
+  let mut info = [0i32; 8];
+  data, size = read_file(art_file);
+  if size < 0 { print_error("cannot read the first file, the one with the art: ", size); return 1; }
+  let art_good = load(data, size as u64, mut colors, mut tiles, mut rules, mut art, mut sheet, mut names, mut first, mut info);
+  if not art_good { let why = fault_text(info[FAULT]); print_error("the file with the art, line ", info[FAULT_LINE], ": ", why[0..text_length(why)]); return 1; }
+  if level_file[0] != 0 {
+    data, size = read_file(level_file);
+    if size < 0 { print_error("cannot read the level: ", size); return 1; }
+    let level_good = load(data, size as u64, mut colors, mut tiles, mut rules, mut art, mut sheet, mut names, mut first, mut info);
+    if not level_good { let why = fault_text(info[FAULT]); print_error("the level, line ", info[FAULT_LINE], ": ", why[0..text_length(why)]); return 1; }
+  }
+  let hero = sprite_named(names, "hero");
+  let moth = sprite_named(names, "moth");
+
+  // The game.
+  let mut level = [0u8; CELLS];
+  let mut map = [0u8; CELLS];
+  let mut moths = [0i32; MOTHS * 3];
+  let mut s = [0i32; SIZE];
+  let mut at = [0i32; 4];
+  let good = begin(first, rules, mut level, mut map, mut moths, mut s, mut at);
+  let mut things = map;
+  if not good { print_error("this level has no start, or a wall is where it starts"); return 1; }
+  let mut screen = [0u8; PIXELS];
+  let mut keys = [0u8; 256];
+  let mut voices = [0i32; VOICES * 6];
+  let mut heard = [0i16; SAMPLES];
+
+  // The window and the speaker, or the script.
+  let mut script = [0u8; 200_000];
+  let scripted = script_file[0] != 0;
+  let mut luck = [1i64; 1];
+  let mut tape = [0i64; 4];
+  let mut clock = [0i64; 1];
+  let mut w = [0i64; WINDOW];
+  let mut inbox = [0u8; WIRE_INBOX];
+  let mut outbox = [0u8; WINDOW_OUTBOX];
+  let mut speaker = [0i64; SPEAKER];
+  let mut answers = [0u8; WIRE_INBOX];
+  let mut spoken = [0u8; SPEAKER_OUTBOX];
+  let mut film = [0u8; 12_000_044];
+  let mut filmed: u64 = 44;
+  if scripted {
+    script, size = read_file(script_file);
+    if size < 0 { print_error("cannot read the script: ", size); return 1; }
+  } else {
+    let failed = open_window(mut w, mut inbox, mut outbox, "Lanternfall", WIDTH, HEIGHT);
+    if failed < 0 { print_error("there is no window: ", failed); return 1; }
+    let silent = open_speaker(mut speaker, mut answers, mut spoken, "Lanternfall", RATE);
+  }
+
+  let mut path = level_file;
+  let mut frames: i64 = 0;
+  let mut played: i64 = 0;
+  let mut on = true;
+  let mut work: i64 = 0;
+  let mut worst: i64 = 0;
+  while on and frames < 1_000_000_000
+    invariant 0 <= frames and frames <= 1_000_000_000 and 0 <= played and played <= 5 * frames
+    invariant 0 <= work and work <= frames * 1_000_000_000 and 0 <= worst
+    invariant 44 <= filmed and filmed <= film.len
+    invariant well(s) and inside(at)
+    invariant free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+    decreases 1_000_000_000 - frames
+  {
+    frames += 1;
+    let wide = between(info[LEVEL_WIDTH], 1, COLUMNS);
+    let high = between(info[LEVEL_HEIGHT], 1, ROWS);
+    // What is new, and how many steps are due.
+    let mut steps: i32 = 1;
+    let mut from: i64 = 0;
+    if scripted {
+      from = wait_until(0);
+      script_step(script, between_64(size, 0, 200_000) as u64, frames, mut keys, mut luck, mut tape);
+      if tape[TAPE_STOP] != 0 { on = false; steps = 0; }
+    } else {
+      from = wait_until(clock[0]);
+      steps = steps_due(mut clock, from);
+      if steps > 0 { window_events(mut w, mut inbox, mut keys); }
+      if w[WINDOW_OPEN] != 1 or pressed(keys, KEY_ESCAPE) { on = false; steps = 0; }
+    }
+    // The steps.
+    let due = steps;
+    while steps > 0
+      invariant 0 <= steps and 0 <= played and played + steps <= 5 * frames
+      invariant well(s) and inside(at)
+      invariant free(map, at[X], at[Y], W, H) and free(map, at[START_X], at[START_Y], W, H)
+      decreases steps
+    {
+      steps -= 1;
+      played += 1;
+      let fine = goes_on(first, rules, mut map, mut things, mut level, keys, wide, high, mut moths, mut s, mut at);
+      if not fine { print_error("this level has no start, or a wall is where it starts"); return 1; }
+      sounds(s[HEARD], mut voices);
+      settle(mut keys);
+    }
+    // The time, when the door was reached, and the next level.
+    if s[HEARD] == DOOR and s[SCENE] == WON {
+      let unkept = keeps_time(save_file, path, mut s);
+      if unkept < 0 { print_error("the best time was not kept: ", unkept); }
+      s[HEARD] = 0;
+    }
+    let stuck = moves_on(level_file, mut path, mut data, mut colors, mut tiles, mut rules, mut art, mut sheet, mut names, mut first, mut info, mut map, mut things, mut level, mut moths, mut s, mut at);
+    if stuck != 0 { print_error("the next level cannot be used: ", stuck, ", line ", info[FAULT_LINE]); return 1; }
+    // One picture, and the sound that is wanted.
+    if due > 0 {
+      draw_game(mut screen, level, tiles, art, sheet, hero, moth, between(info[LEVEL_WIDTH], 1, COLUMNS), between(info[LEVEL_HEIGHT], 1, ROWS), moths, s, at);
+      draw_words(mut screen, s[SCENE], between(s[STEPS], 0, 1_000_000_000), s[TIME], s[BEST]);
+      if scripted {
+        mix(mut voices, mut heard, FOR_STEP);
+        filmed = record(mut film, filmed, heard, FOR_STEP);
+        if tape[TAPE_SHOT] != 0 { let shot = write_shot(screen, colors, frames); if shot < 0 { print_error("cannot write a picture here: ", shot); } }
+      } else {
+        let room = speaker_room(mut speaker, mut answers);
+        if room > 0 { mix(mut voices, mut heard, room as i32); let told = speak(mut speaker, mut spoken, heard, room); }
+        let shown = show_window(mut w, mut outbox, screen, colors);
+        if shown < 0 { on = false; }
+      }
+      let to = wait_until(0);
+      let took = between_64(to - from, 0, 1_000_000_000);
+      work += took;
+      if took > worst { worst = took; }
+    }
+  }
+  if scripted {
+    sound_head(mut film, filmed);
+    let kept = replace_file("sound.wav", film, filmed);
+    if tape[TAPE_FAULT] != 0 { print_error("the script has a line that is not known, before step ", frames); return 1; }
+  }
+  print("steps ", played, " scene ", s[SCENE], " lanterns ", s[LIT], " of ", s[ALL], " lives ", s[LIVES], " at ", at[X], " ", at[Y]);
+  if frames > 0 { print_error("microseconds of work for each picture: ", work / 1000 / frames, ", at most ", worst / 1000); }
+  return 0;
+}
+
+fn between_64(v: i64, low: i64, high: i64) -> (r: i64) = if v < low { low } else if v > high { high } else { v };
+
+fn text_length(t: [u8; 80]) -> (r: i32)
+  ensures 0 <= r and r <= 80
+{
+  let mut k = 0;
+  while k < 80 and t[k] != 0 invariant 0 <= k and k <= 80 decreases 80 - k { k += 1; }
+  return k;
+}

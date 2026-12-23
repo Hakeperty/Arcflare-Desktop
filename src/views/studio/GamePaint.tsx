@@ -1,7 +1,7 @@
 // The two things the level and the picture editor share: a grid to paint on, and a small picture of a tile or a sprite.
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { between, type Color, type Dot } from "../../lib/game";
+import { between, isBlank, type Color, type Dot } from "../../lib/game";
 
 /** Draw rows of letters, one dot each. */
 export function drawRows(rows: string[], colors: Color[]): HTMLCanvasElement {
@@ -14,16 +14,28 @@ export function drawRows(rows: string[], colors: Color[]): HTMLCanvasElement {
   return c;
 }
 
-export function Thumb({ rows, colors, size = 32 }: { rows: string[]; colors: Color[]; size?: number }) {
+/** A tile without a picture, as its sign in a frame, so that it can be found in a level. */
+export function drawSign(ctx: CanvasRenderingContext2D, sign: string, x: number, y: number, size: number) {
+  ctx.strokeStyle = ctx.fillStyle = "#ffb224";
+  ctx.lineWidth = Math.max(1, Math.floor(size / 16));
+  ctx.strokeRect(x + 1.5, y + 1.5, size - 3, size - 3);
+  ctx.font = `bold ${Math.round(size * 0.7)}px monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(sign, x + size / 2, y + size / 2 + size / 16);
+}
+
+export function Thumb({ rows, colors, size = 32, sign }: { rows: string[]; colors: Color[]; size?: number; sign?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const c = ref.current!, from = drawRows(rows, colors), scale = Math.max(1, Math.floor(size / Math.max(from.width, from.height)));
     c.width = c.height = size;
     const ctx = c.getContext("2d")!;
+    if (sign && isBlank(rows)) return drawSign(ctx, sign, 0, 0, size);
     ctx.imageSmoothingEnabled = false;
     const w = Math.min(size, from.width * scale), h = Math.min(size, from.height * scale);
     ctx.drawImage(from, Math.floor((size - w) / 2), Math.floor((size - h) / 2), w, h);
-  }, [rows, colors, size]);
+  }, [rows, colors, size, sign]);
   return <canvas ref={ref} className="game-thumb" style={{ width: size, height: size }} aria-hidden />;
 }
 

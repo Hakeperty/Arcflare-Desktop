@@ -1,9 +1,9 @@
 // Painting a level with the game's tiles, and placing its start, goal and enemies.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fill, levelProblems, MAX, MEANS, placeTile, resizeLevel, TILE, type Art, type Dot, type Level } from "../../lib/game";
+import { fill, isBlank, levelProblems, MAX, MEANS, placeTile, resizeLevel, TILE, type Art, type Dot, type Level } from "../../lib/game";
 import { Field, Panel } from "../../ui/kit";
-import { drawRows, PaintGrid, Thumb, type Paint } from "./GamePaint";
+import { drawRows, drawSign, PaintGrid, Thumb, type Paint } from "./GamePaint";
 
 type Edit = (fn: (l: Level) => Level, stroke?: string) => void;
 
@@ -14,7 +14,7 @@ export function GameLevel({ name, level, art, edit }: { name: string; level: Lev
   const [mark, setMark] = useState<Dot | null>(null);
   const sign = art.tiles.some((t) => t.sign === picked) ? picked : ".";
   const problems = useMemo(() => levelProblems(level, art), [level, art]);
-  const pictures = useMemo(() => new Map(art.tiles.map((t) => [t.sign, drawRows(t.rows, art.colors)])), [art]);
+  const pictures = useMemo(() => new Map(art.tiles.map((t) => [t.sign, isBlank(t.rows) ? null : drawRows(t.rows, art.colors)])), [art]);
   useEffect(() => setMark(null), [level, name]);
 
   const draw = useCallback((ctx: CanvasRenderingContext2D) => {
@@ -23,7 +23,8 @@ export function GameLevel({ name, level, art, edit }: { name: string; level: Lev
       if (c === ".") return;
       const p = pictures.get(c);
       if (p) ctx.drawImage(p, x * s, y * s, s, s);
-      else { ctx.strokeStyle = "#ff4d3d"; ctx.strokeRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3); }
+      else if (p === null) drawSign(ctx, c, x * s, y * s, s);
+      else { ctx.lineWidth = 1; ctx.strokeStyle = "#ff4d3d"; ctx.strokeRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3); }
     }));
   }, [level, pictures, zoom]);
 
@@ -46,7 +47,7 @@ export function GameLevel({ name, level, art, edit }: { name: string; level: Lev
       {empty && <button className={`game-pick${sign === "." ? " on" : ""}`} aria-pressed={sign === "."} onClick={() => setSign(".")}><Thumb rows={["."]} colors={[]} /><span><b>.</b> empty<small>takes a tile away</small></span></button>}
       {tiles.map((t) => (
         <button key={t.sign} className={`game-pick${sign === t.sign ? " on" : ""}`} aria-pressed={sign === t.sign} onClick={() => { setSign(t.sign); if (t.word === "start") setFilling(false); }}>
-          <Thumb rows={t.rows} colors={art.colors} /><span><b>{t.sign}</b> {t.word}<small>{MEANS[t.word]}</small></span>
+          <Thumb rows={t.rows} colors={art.colors} sign={t.sign} /><span><b>{t.sign}</b> {t.word}<small>{MEANS[t.word]}</small></span>
         </button>
       ))}
     </Panel>
