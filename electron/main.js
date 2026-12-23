@@ -303,9 +303,13 @@ function gameFolder(folder) {
 }
 function compiler() {
   const p = game.findCompiler(serve.loadConfig(), serve.HOME);
-  if (!p) throw new Error(game.noCompiler());
+  if (!p) throw new Error(arcproof.missing());
   return p;
 }
+const arcproof = require("./arcproof")({ eng, home: serve.HOME, cfg: serve.loadConfig, 
+  enabled: () => { const c = serve.loadConfig(); return c.desktopUpdates !== false && !require("arcflare/lib/update").disabled(c); } });
+handle("arcproof:state", (asked) => arcproof.state(asked));
+handle("arcproof:install", () => arcproof.install());
 handle("game:recent", () => recentFolders(GAMES).filter((f) => fs.existsSync(f)));
 handle("game:open", (folder) => {
   const r = game.readGame(gameFolder(folder));

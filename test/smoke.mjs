@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fakeRelease } from "./_arcproof-release.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const electronBin = createRequire(import.meta.url)("electron");
@@ -51,7 +52,13 @@ delete env.ARCFLARE_FORCE_SETUP;
 delete env.ARCFLARE_DEV_URL;
 delete env.ELECTRON_RUN_AS_NODE;
 
-const args = [".", "--remote-debugging-port=0", `--user-data-dir=${join(tmp, "userdata")}`];
+// ArcProof comes from a stand-in for GitHub's releases.
+const hub = await fakeRelease();
+hub.set("0.1.0");
+const preload = join(tmp, "arcproof-source.cjs");
+writeFileSync(preload, `require(${JSON.stringify(createRequire(import.meta.url).resolve("arcflare/lib/arcproof-install"))}).SOURCE.api = ${JSON.stringify(hub.api)};`);
+
+const args = ["-r", preload, ".", "--remote-debugging-port=0", `--user-data-dir=${join(tmp, "userdata")}`];
 if (process.platform === "linux") args.push("--no-sandbox", "--disable-gpu");
 
 // ------------------------------------------------------------- launch ----
@@ -211,6 +218,13 @@ async function checkStudioTab(tab) {
   results.push({ name: `studio › ${tab}`, ok: problems.length === before, errs: problems.slice(before) });
 }
 
+/** SMOKE_SHOTS=<folder> keeps pictures of the screens that are named here, to look at. */
+async function shot(name) {
+  if (!process.env.SMOKE_SHOTS) return;
+  mkdirSync(process.env.SMOKE_SHOTS, { recursive: true });
+  writeFileSync(join(process.env.SMOKE_SHOTS, `${name}.png`), Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
+}
+
 // ----------------------------------------------------------------- run ----
 
 let failed = false;
@@ -307,6 +321,30 @@ try {
   await until(`!!document.querySelector('canvas[aria-label^="Tile #"]')`, "the tile being drawn");
   await press("main.arcp");
   gameCheck("the program is shown as text", await evaluate(`document.querySelector(".game-text textarea").value.includes("fn main(")`), "the program text is missing");
+  // The compiler that the game needs is offered where it is missing, with its size and where it comes from, and then the offer goes away.
+  if (process.platform === "linux" && process.arch === "x64") {
+    const offer = `document.querySelector("main [data-arcproof]")`;
+    await until(`!!${gameButton("look for ArcProof")}`, "the offer to look for ArcProof");
+    gameCheck("nothing is looked for by itself when update checks are off", hub.asked.length === 0, `asked for ${hub.asked}`);
+    await press("look for ArcProof");
+    await until(`!!${gameButton("install ArcProof 0.1.0")}`, "the offer to install ArcProof");
+    gameCheck("the offer says how large ArcProof is and where it comes from", await evaluate(`/\\d\\.\\d MB, from github\\.com\\/Hakeperty\\/ArcProof/.test(${offer}.textContent)`), "it does not");
+    await shot("arcproof-offer");
+    await press("install ArcProof 0.1.0");
+    await until(`!${offer}`, "the offer to go away once ArcProof is installed");
+    gameCheck("ArcProof is installed with one press", existsSync(join(arcHome, "arcproof", "bin", "arcproof")), "there is no compiler");
+    hub.set("0.2.0");
+    await clickNav("settings");
+    await until(`/ArcProof 0\\.1\\.0 is here/.test(${offer}?.textContent)`, "ArcProof in Settings");
+    gameCheck("Settings says which ArcProof is here", await evaluate(`/ArcProof 0\\.1\\.0 is here, and it is the newest/.test(${offer}.textContent)`), "it does not");
+    await evaluate(`${offer}.scrollIntoView({ block: "center" }), true`);
+    await press("check for a new one");
+    await until(`!!${gameButton("update to ArcProof 0.2.0")}`, "the offer to update ArcProof");
+    await shot("arcproof-settings");
+    await press("update to ArcProof 0.2.0");
+    await until(`/ArcProof 0\\.2\\.0 is here/.test(${offer}.textContent)`, "the updated ArcProof");
+    gameCheck("Settings updates ArcProof", /"version": "0\.2\.0"/.test(readFileSync(join(arcHome, "arcproof", "installed.json"), "utf8")), "the old one is still there");
+  }
   // Keyboard switching (Ctrl+1 → home) goes through the same state.
   await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true })), true`);
   await until(viewOk("home"), "Ctrl+1 to show home");
@@ -377,6 +415,7 @@ if (failed) console.log("\nlast app output:\n" + mainLog.slice(-25).join("\n"));
 clearTimeout(deadline);
 try { ws?.close(); } catch { /* closing anyway */ }
 killApp();
+hub.close();
 await sleep(300);
 try { rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows may hold a file briefly */ }
 process.exit(failed ? 1 : 0);

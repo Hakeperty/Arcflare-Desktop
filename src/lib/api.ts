@@ -360,6 +360,24 @@ export const game = {
   play: (folder: string, level: string) => call<Job>("game:play", folder, level),
 };
 
+/** What is known about ArcProof's compiler: the one here, and the newest release (null: none for this system, or not known). */
+export type ArcProofState = {
+  /** The one the Game tab uses, and the one chosen in Settings, whether it is there or not. */
+  compiler: string | null; chosen: string | null;
+  /** The one in ArcFlare's folder. `byHand`: ArcFlare did not put it there, so its version is not known. */
+  installed: boolean; version: string | null; byHand: boolean;
+  release: { version: string; bytes: number } | null;
+  update: boolean; canLook: boolean;
+  note: string | null; error: string | null; job: string | null; page: string | null;
+};
+
+export const arcproof = {
+  /** `asked`: look for a release now, even when the app does not do that by itself. */
+  state: (asked = false) => call<ArcProofState>("arcproof:state", asked),
+  /** Installs or updates. Returns the job to watch. */
+  install: () => call<Job>("arcproof:install"),
+};
+
 export const agent = {
   recent: () => call<string[]>("agent:recent"),
   open: (folder: string, opts?: AgentSwitches) => call<AgentSession>("agent:open", folder, opts ?? {}),

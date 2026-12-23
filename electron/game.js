@@ -92,9 +92,9 @@ function findCompiler(cfg = {}, home = "") {
   return isFile(p) ? p : null;
 }
 
-/** Why there is no compiler: it only exists for Linux on x86-64 so far, and elsewhere nobody should go looking for it. */
-const noCompiler = (platform = process.platform, arch = process.arch) => platform === "linux" && arch === "x64"
-  ? "the ArcProof compiler was not found: choose it in Settings, under studio"
+/** Why there is no compiler. `released`: there is one to download for this system. Without one nobody should go looking for it. */
+const noCompiler = (platform = process.platform, arch = process.arch, released = false) => released || (platform === "linux" && arch === "x64")
+  ? "the ArcProof compiler was not found: install it here, or choose it in Settings, under studio"
   : `games can only be checked and played on Linux (x86-64) for now: there is no ArcProof compiler for ${platform === "win32" ? "Windows" : platform === "darwin" ? "macOS" : "this computer"} yet. Painting, writing and saving work here`;
 
 /** Run a program in the folder; resolves with how it ended and what it said. Cancelling ends it and all it started. */

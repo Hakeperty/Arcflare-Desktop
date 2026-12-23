@@ -20,7 +20,7 @@ the `arcflare` command never disagree, and they share one settings file
 | **Studio · Image** | stable-diffusion.cpp on this machine (SD 1.5, SDXL, FLUX checkpoints), your own ComfyUI workflow when ComfyUI is running, or FLUX.1 schnell, which the app sets up for you (a 34 GB download, for a GPU with 24 GB). One click sends an image to 3D. |
 | **Studio · 3D** | Hunyuan3D and TripoSR, from an image or a description. Then **point and ask**: paint a soft selection on the model, type "make this bigger", "smooth it", "paint it red" or "pull it up a bit", and it changes just that part. Undo/redo, export `.glb`. |
 | **Studio · Speech** | Qwen3-TTS, Kokoro, Chatterbox, VoxCPM2, OuteTTS. Preset voices, tone, voice cloning. |
-| **Studio · Game** | Make a small game in ArcProof: paint levels, draw tiles and sprites or import a PNG, edit the program, check it and play it. Checking and playing need the ArcProof compiler, which only exists for Linux (x86-64) so far. |
+| **Studio · Game** | Make a small game in ArcProof: paint levels, draw tiles and sprites or import a PNG, edit the program, check it and play it. Checking and playing need the ArcProof compiler, which only exists for Linux (x86-64) so far: the tab offers to install it. |
 | **Studio · Flow** | A node graph that chains the tools: prompt → rewrite with the chat model → image → 3D, or text → speech. |
 | **Models** | What's on this machine, and the arcflare.net hub marked fits / tight / too big against your free VRAM, with one-click download. The hub has the same shelves as the site: all models, cybersecurity, arcs and abliterated, with cybersecurity and arcs again inside abliterated. Downloading an abliterated build shows its notice first. |
 | **Arcs** | Models → Arcs: ArcFlare's own models. Each is an open base (Apache-2.0 or MIT) picked for your free VRAM, running under ArcFlare's instructions. **Use** loads the base and sets the Arc for Chat and the Agent; its instructions are added in the main process and never shown. The choice is the same `arc` setting `arcflare arcs use` writes. |
@@ -31,6 +31,13 @@ the `arcflare` command never disagree, and they share one settings file
 When the compiler of ArcProof, ArcFlare's own proven language, is on your computer, Chat and the agent write new programs in it, unless you name
 another language or your project is written in one. The Arcs are told so most strongly and always have the guide to the language with them. It is
 the same as in the CLI, whose README has the details. The skill `arcproof` switches it on and off.
+
+The Game tab and **Settings → ArcProof** install the compiler when you press the button, less than 1 MB from the
+[releases of ArcProof](https://github.com/Hakeperty/ArcProof/releases) on GitHub: the compiler, its guide, its library and
+[its licence](https://github.com/Hakeperty/ArcProof/blob/main/LICENSE). You see the progress and can cancel. The download is checked, and the new
+compiler is tried before it takes the place of an old one. A newer version is shown there too, and is installed when you press **update**. The
+command `arcflare arcproof` does the same, in the same folder. On a system without a compiler the tab says so, and offers it when a release has one.
+The app looks for a new version at most every 6 hours, and not by itself when update checks are off.
 
 ## How editing a 3D model works
 

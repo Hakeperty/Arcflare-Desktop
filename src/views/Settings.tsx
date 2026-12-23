@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, updates, type Settings as S, type SystemInfo, type UpdateStatus } from "../lib/api";
 import { updateText } from "../ui/Update";
+import { ArcProofOffer, useArcProof } from "../ui/ArcProof";
 import { Field, Panel, ViewHead } from "../ui/kit";
 
 export function Settings({ info, update, openSetup }: { info: SystemInfo | null; update: UpdateStatus | null; openSetup: () => void }) {
@@ -11,6 +12,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
   const [checking, setChecking] = useState(false);
+  const arc = useArcProof();
   useEffect(() => { api.settings().then(setS).catch((e) => setErr(e.message)); }, []);
   if (!s) return <div className="page muted">{err || "…"}</div>;
 
@@ -92,6 +94,9 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
           </Field>
         </div>
       </Panel>
+
+      <div style={{ height: 12 }} />
+      <Panel title="arcproof, the language of the game tab"><ArcProofOffer arc={arc} settings /></Panel>
 
       <div style={{ height: 12 }} />
       <Panel title="updates">
