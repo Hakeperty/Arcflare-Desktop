@@ -468,7 +468,8 @@ function studioJob(kind, title, run, needGb) {
   job.abort = () => ac.abort();
   (async () => {
     try {
-      if (await makeRoomFor(needGb || 0)) logLine(job, "freed the chat model's GPU memory for this job");
+      // null: the job does not use the GPU, so the chat model stays.
+      if (needGb !== null && await makeRoomFor(needGb || 0)) logLine(job, "freed the chat model's GPU memory for this job");
       if (ac.signal.aborted) return; // cancelled before it started: don't start it
       const r = await run({
         signal: ac.signal,

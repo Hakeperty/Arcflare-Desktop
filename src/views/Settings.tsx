@@ -69,6 +69,12 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
               <button className="btn sm" onClick={() => pick("genPython")}>browse</button>
             </div>
           </Field>
+          <Field label="arcproof compiler (for the game tab)">
+            <div className="row">
+              <input className="input" value={s.arcproof} placeholder="arcproof, when it is on your PATH" onChange={(e) => set("arcproof", e.target.value)} />
+              <button className="btn sm" onClick={() => pick("arcproof")}>browse</button>
+            </div>
+          </Field>
           <Field label="stable-diffusion.cpp (sd / sd-cli)">
             <div className="row">
               <input className="input" value={s.sdcpp} placeholder="searched for automatically: browse if image jobs can't find it" onChange={(e) => set("sdcpp", e.target.value)} />

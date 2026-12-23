@@ -1,0 +1,112 @@
+// The colors: a letter, and how much red, green and blue it has.
+colors 14
+a 28 24 38
+b 88 84 104
+c 160 160 176
+d 250 248 240
+e 110 62 40
+f 176 108 60
+g 238 190 130
+h 38 96 60
+i 84 168 78
+j 70 146 220
+k 232 88 72
+l 250 206 70
+m 160 40 60
+n 140 84 180
+
+tile # solid
+iiiiiiii
+hiihiihi
+ehheehhe
+eeeeeeee
+eefeeeee
+eeeeeefe
+efeeeeee
+eeeefeee
+
+tile = ledge
+ffffffff
+gffffffe
+eeeeeeee
+.e....e.
+........
+........
+........
+........
+
+tile ^ hurts
+........
+........
+...d....
+..cc...d
+..cb..cc
+.ccb..cb
+.cbb.ccb
+ccbbacbb
+
+tile o take
+........
+..llll..
+.lldllf.
+.ldlllf.
+.lllllf.
+.llllff.
+..ffff..
+........
+
+tile S start
+........
+...jj...
+..jddj..
+...jj...
+..jjjj..
+.j.jj.j.
+...jj...
+..j..j..
+
+tile D goal
+.dkkkk..
+.dkkkkkk
+.dkkkk..
+.d......
+.d......
+.d......
+.d......
+bbb.....
+
+tile w walker
+........
+..nnnn..
+.nnnnnn.
+.ndnndn.
+.nannan.
+.nnnnnn.
+.nnnnnn.
+.a.aa.a.
+
+sprite hero 2 8 12
+..eeee..
+.eeeeee.
+.eggage.
+.gggggg.
+..gggg..
+..jjjj..
+.jjjjjj.
+.gjjjjg.
+..jjjj..
+..bbbb..
+..b..b..
+..a..a..
+..eeee..
+.eeeeee.
+.eggage.
+.gggggg.
+..gggg..
+..jjjj..
+.jjjjjj.
+.gjjjjg.
+..jjjj..
+..bbbb..
+.b...b..
+.a....a.

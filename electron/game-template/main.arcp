@@ -1,0 +1,247 @@
+// A small game to start from: walk with the arrows, jump with space or up, take the coins and reach the flag.
+// It is started with art.txt and a level. Change it as you like: "check" proves it and shows every error at its line.
+//
+// This version reads the level but not yet the pictures of art.txt: tiles are plain blocks here. The signs it knows are
+// # solid, = ledge, ^ hurts, o take, S start, D goal and w walker.
+use game;
+
+// What a sign means: 0 nothing, 1 solid, 2 ledge, 3 hurts, 4 take, 5 start, 6 goal, 7 walker.
+fn word_of(sign: i32) -> (r: i32) ensures 0 <= r and r <= 7 {
+  if sign == 35 { return 1; }
+  if sign == 61 { return 2; }
+  if sign == 94 { return 3; }
+  if sign == 111 { return 4; }
+  if sign == 83 { return 5; }
+  if sign == 68 { return 6; }
+  if sign == 119 { return 7; }
+  return 0;
+}
+
+// The row of the file with "level", or -1.
+fn heading() -> (r: i32) ensures -1 <= r and r < 100 {
+  let mut y = 0;
+  while y < 100
+    invariant 0 <= y
+    decreases 100 - y
+  {
+    if tile(0, y) == 108 and tile(1, y) == 101 and tile(2, y) == 118 and tile(5, y) == 32 { return y; }
+    y = y + 1;
+  }
+  return -1;
+}
+
+// The number in the heading that starts at the column `from`, and the column behind it.
+fn number_at(from: i32, y: i32) -> (r: i32) requires 0 <= from and from <= 20 and 0 <= y and y < 100 ensures 0 <= r and r <= 9999 {
+  let mut n: i32 = 0;
+  let mut x = from;
+  while x < from + 4
+    invariant from <= x and 0 <= n and n <= 9999
+    decreases from + 4 - x
+  {
+    let c = tile(x, y);
+    if c < 48 or c > 57 { return n; }
+    n = clamp(n * 10 + c - 48, 0, 9999);
+    x = x + 1;
+  }
+  return n;
+}
+
+fn second_number(y: i32) -> (r: i32) requires 0 <= y and y < 100 ensures 0 <= r and r <= 9999 {
+  let mut x = 6;
+  while x < 12
+    invariant 6 <= x
+    decreases 12 - x
+  {
+    if tile(x, y) == 32 { return number_at(x + 1, y); }
+    x = x + 1;
+  }
+  return 0;
+}
+
+// What is at a place of the level, in pixels. Beside the level is a wall; above and below it is nothing.
+fn word_at(x: i32, y: i32, top: i32, w: i32, h: i32) -> (r: i32)
+  requires -100 <= x and x <= 3000 and -100 <= y and y <= 3000 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+  ensures 0 <= r and r <= 7
+{
+  if x < 0 or x >= w * 8 { return 1; }
+  if y < 0 or y >= h * 8 { return 0; }
+  return word_of(tile(x / 8, top + y / 8));
+}
+
+// The place of the first tile with this word, as row * 256 + column, or 0.
+fn find(word: i32, top: i32, w: i32, h: i32) -> (r: i32)
+  requires 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+  ensures 0 <= r and r < 16384
+{
+  let mut i = 0;
+  while i < 16384
+    invariant 0 <= i
+    decreases 16384 - i
+  {
+    if i % 256 < w and i / 256 < h {
+      if word_of(tile(i % 256, top + i / 256)) == word { return i; }
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn draw_level(camera: i32, down: i32, top: i32, w: i32, h: i32)
+  requires 0 <= camera and camera <= 2048 and 0 <= down and down <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+{
+  let mut i = 0;
+  while i < 984
+    invariant 0 <= i
+    decreases 984 - i
+  {
+    let x = camera / 8 + i % 41;
+    let y = down / 8 + i / 41;
+    if x < w and y < h {
+      let word = word_of(tile(x, top + y));
+      let left = x * 8 - camera;
+      let up = y * 8 - down;
+      if word == 1 { rect(left, up, 8, 8, rgb(110, 62, 40)); rect(left, up, 8, 2, rgb(84, 168, 78)); }
+      if word == 2 { rect(left, up, 8, 3, rgb(176, 108, 60)); }
+      if word == 3 { rect(left + 1, up + 4, 2, 4, rgb(200, 200, 215)); rect(left + 5, up + 4, 2, 4, rgb(200, 200, 215)); }
+      if word == 4 { rect(left + 2, up + 2, 4, 4, rgb(250, 206, 70)); }
+      if word == 6 { rect(left + 1, up - 8, 1, 16, rgb(240, 240, 240)); rect(left + 2, up - 8, 6, 5, rgb(232, 88, 72)); }
+    }
+    i = i + 1;
+  }
+}
+
+fn blocked(x: i32, y: i32, top: i32, w: i32, h: i32) -> (r: bool)
+  requires 0 <= x and x <= 2048 and 0 <= y and y <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+{
+  return word_at(x, y, top, w, h) == 1 or word_at(x + 5, y, top, w, h) == 1 or word_at(x, y + 6, top, w, h) == 1
+    or word_at(x + 5, y + 6, top, w, h) == 1 or word_at(x, y + 11, top, w, h) == 1 or word_at(x + 5, y + 11, top, w, h) == 1;
+}
+
+// Is there something to stand on right below the player? A ledge counts only when the feet are at its top.
+fn on_ground(x: i32, y: i32, top: i32, w: i32, h: i32) -> (r: bool)
+  requires 0 <= x and x <= 2048 and 0 <= y and y <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+{
+  let left = word_at(x, y + 12, top, w, h);
+  let right = word_at(x + 5, y + 12, top, w, h);
+  return left == 1 or right == 1 or ((y + 12) % 8 == 0 and (left == 2 or right == 2));
+}
+
+// Moves one pixel at a time until something is in the way.
+fn move_x(x: i32, y: i32, by: i32, top: i32, w: i32, h: i32) -> (r: i32)
+  requires 0 <= x and x <= 2048 and 0 <= y and y <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+  requires -2 <= by and by <= 2
+  ensures 0 <= r and r <= 2048
+{
+  let mut at = x;
+  let mut steps = 2;
+  while steps > 0
+    invariant 0 <= at and at <= 2048
+    decreases steps
+  {
+    if by >= steps and at < 2048 { if not blocked(at + 1, y, top, w, h) { at = at + 1; } }
+    if by <= -steps and at > 0 { if not blocked(at - 1, y, top, w, h) { at = at - 1; } }
+    steps = steps - 1;
+  }
+  return at;
+}
+
+fn move_y(x: i32, y: i32, by: i32, top: i32, w: i32, h: i32) -> (r: i32)
+  requires 0 <= x and x <= 2048 and 0 <= y and y <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+  requires -5 <= by and by <= 5
+  ensures 0 <= r and r <= 512
+{
+  let mut at = y;
+  let mut steps = 5;
+  while steps > 0
+    invariant 0 <= at and at <= 512
+    decreases steps
+  {
+    if by >= steps and at < 512 { if not on_ground(x, at, top, w, h) { at = at + 1; } }
+    if by <= -steps and at > 0 { if not blocked(x, at - 1, top, w, h) { at = at - 1; } }
+    steps = steps - 1;
+  }
+  return at;
+}
+
+fn steer() -> (r: i32) ensures -2 <= r and r <= 2 {
+  let left = held(key_left()) or held(97);
+  let right = held(key_right()) or held(100);
+  if left and not right { return -1; }
+  if right and not left { return 1; }
+  return 0;
+}
+
+// The speed down, in 1/8 pixel for each frame.
+fn new_down(down: i32, ground: bool) -> (r: i32) requires -40 <= down and down <= 40 ensures -40 <= r and r <= 40 {
+  if ground and (pressed(key_space()) or pressed(key_up())) { return -26; }
+  if ground and down >= 0 { return 0; }
+  return clamp(down + 1, -40, 32);
+}
+
+// What the middle of the player touches. A coin is taken from the level.
+fn touch(x: i32, y: i32, top: i32, w: i32, h: i32) -> (r: i32)
+  requires 0 <= x and x <= 2048 and 0 <= y and y <= 512 and 0 <= top and top <= 100 and 1 <= w and w <= 256 and 1 <= h and h <= 64
+{
+  let word = word_at(x + 3, y + 8, top, w, h);
+  if word == 4 and x + 3 < 2048 and y + 8 < 512 { set_tile((x + 3) / 8, top + (y + 8) / 8, 46); }
+  return word;
+}
+
+fn draw_player(x: i32, y: i32) requires -3000 <= x and x <= 3000 and -3000 <= y and y <= 3000 {
+  rect(x, y, 6, 5, rgb(238, 190, 130));
+  rect(x, y, 6, 2, rgb(88, 60, 40));
+  rect(x, y + 5, 6, 5, rgb(70, 146, 220));
+  rect(x, y + 10, 2, 2, rgb(40, 40, 60));
+  rect(x + 4, y + 10, 2, 2, rgb(40, 40, 60));
+}
+
+fn main() {
+  window(320, 180);
+  let loaded = load_map(256, 200);
+  let head = heading();
+  let top = head + 1;
+  let mut w: i32 = 1;
+  let mut h: i32 = 1;
+  if loaded and head >= 0 {
+    w = clamp(number_at(6, head), 1, 256);
+    h = clamp(second_number(head), 1, 64);
+  }
+  let start = find(5, top, w, h);
+  let mut x: i32 = start % 256 * 8 + 1;
+  let mut y: i32 = clamp(start / 256 * 8 - 4, 0, 512);
+  let mut down: i32 = 0;
+  let mut coins: i32 = 0;
+  let mut won = false;
+
+  let mut frame = 0;
+  while frame < 1000000000 and next_frame()
+    invariant 0 <= frame
+    invariant 0 <= x and x <= 2048 and 0 <= y and y <= 512
+    invariant -40 <= down and down <= 40
+    invariant 0 <= coins and coins <= 1000000
+    decreases 1000000000 - frame
+  {
+    frame = frame + 1;
+    if not won {
+      x = move_x(x, y, steer(), top, w, h);
+      down = new_down(down, on_ground(x, y, top, w, h));
+      y = move_y(x, y, down / 8, top, w, h);
+      let touched = touch(x, y, top, w, h);
+      if touched == 4 { coins = clamp(coins + 1, 0, 1000000); }
+      if touched == 6 { won = true; }
+      if touched == 3 or y >= h * 8 {
+        x = start % 256 * 8 + 1;
+        y = clamp(start / 256 * 8 - 4, 0, 512);
+        down = 0;
+      }
+    }
+    let camera = clamp(x - 160, 0, clamp(w * 8 - 320, 0, 2048));
+    let lower = clamp(y - 90, 0, clamp(h * 8 - 180, 0, 512));
+    clear(rgb(34, 40, 66));
+    draw_level(camera, lower, top, w, h);
+    draw_player(x - camera, y - lower);
+    text(4, 4, rgb(250, 206, 70), "Coins ", coins);
+    if head < 0 { text(60, 80, rgb(255, 150, 90), "Start this game with a level"); }
+    if won { text(130, 60, rgb(255, 255, 255), "You made it"); }
+  }
+}
