@@ -2,7 +2,7 @@
 // and played. The files are the only copy: every change is a change to their text, so undo and save work the same for all.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, game, type GameCheck, type GameProblem } from "../../lib/api";
+import { api, game, platform, type GameCheck, type GameProblem } from "../../lib/api";
 import { addFile, change, goodFileName, newLevel, readArt, readLevel, redo, startHistory, undo, writeArt, writeLevel, type Art, type History, type Level } from "../../lib/game";
 import { baseName } from "../../lib/path";
 import { EmptyState, JobStatus, Panel, useJob } from "../../ui/kit";
@@ -178,12 +178,12 @@ export function GameTab({ active }: { active: boolean }) {
       <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
         {!folder ? (
           <EmptyState seed="studio-game" title="Make a game" action={<button className="btn primary" onClick={pick}>open a folder</button>}>
-            Paint levels, draw sprites and write the program in ArcProof, a language that proves a program before it runs. Pick the folder of a game, or an empty one for a new game.
+            Paint levels, draw sprites and write the program in ArcProof, a language that proves a program before it runs. Pick the folder of a game, or an empty one for a new game.{platform() !== "linux" && " On this computer you can paint, write and save. Checking and playing a game needs Linux for now."}
             {recent.length > 0 && <div className="starters"><div className="label">recent</div>{recent.map((f) => <button key={f} className="starter" title={f} onClick={() => openFolder(f)}>{baseName(f)}</button>)}</div>}
           </EmptyState>
         ) : (
           <EmptyState seed="studio-game" title={`No game in ${baseName(folder)} yet`} action={<><button className="btn primary" onClick={() => make("lanternfall")}>start from Lanternfall</button><button className="btn" onClick={() => make("first")}>start small</button><button className="btn" onClick={close}>other folder</button></>}>
-            Lanternfall is a whole platform game with pictures, sound and a level to paint on. Small is a window with a square that moves, in 50 lines, without pictures or levels. Both work at once and are yours to change.
+            Lanternfall is a whole platform game with pictures, sound and a level to paint on. Small is a window with a square that moves, in 50 lines, without pictures or levels. Both {platform() === "linux" ? "work at once" : "can be played on Linux for now"} and are yours to change.
           </EmptyState>
         )}
         {err && <div className="err" style={{ textAlign: "center" }}>{err}</div>}

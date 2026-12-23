@@ -115,3 +115,12 @@ test("the compiler is only taken from a full path to a file", () => {
   assert.equal(game.findCompiler({}, tmp), own);
   assert.equal(game.findCompiler({ arcproof: p }, tmp), p);
 });
+
+test("without a compiler, only Linux on x86-64 is sent to Settings", () => {
+  assert.match(game.noCompiler("linux", "x64"), /choose it in Settings/);
+  for (const [platform, arch, name] of [["win32", "x64", "Windows"], ["darwin", "arm64", "macOS"], ["linux", "arm64", "this computer"]]) {
+    const said = game.noCompiler(platform, arch);
+    assert.match(said, new RegExp(`no ArcProof compiler for ${name} yet`));
+    assert.doesNotMatch(said, /Settings/);
+  }
+});

@@ -303,7 +303,7 @@ function gameFolder(folder) {
 }
 function compiler() {
   const p = game.findCompiler(serve.loadConfig(), serve.HOME);
-  if (!p) throw new Error("the ArcProof compiler was not found: choose it in Settings, under studio");
+  if (!p) throw new Error(game.noCompiler());
   return p;
 }
 handle("game:recent", () => recentFolders(GAMES).filter((f) => fs.existsSync(f)));
