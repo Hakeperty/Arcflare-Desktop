@@ -81,7 +81,7 @@ function parse(text: string) {
       art.tiles.push({ sign, word: word as Word, notes, rows: picture(TILE, TILE, `tile ${sign}`) });
     } else if (kind === "sprite") {
       const name = rest[0];
-      if (!goodSpriteName(name)) throw new Bad(at, "a sprite's name has only the letters a to z, digits and _");
+      if (!goodSpriteName(name)) throw new Bad(at, "a sprite's name is at most 16 of the letters a to z, digits and _");
       if (art.sprites.some((s) => s.name === name)) throw new Bad(at, `the sprite ${name} is there twice`);
       if (art.sprites.length === MAX.sprites) throw new Bad(at, `there can be at most ${MAX.sprites} sprites`);
       const frames = number(rest[1], 1, MAX.frames, "how many pictures"), w = number(rest[2], 1, MAX.sprite, "the width"), h = number(rest[3], 1, MAX.sprite, "the height");
@@ -183,7 +183,7 @@ export function resizeLevel(level: Level, w: number, h: number): Level {
 
 /** A sign or color letter that is not used yet, or null when all are. */
 export const freeLetter = (used: string[]): string | null => LETTERS.find((l) => !used.includes(l)) ?? null;
-export const goodSpriteName = (name: string) => /^[a-z0-9_]{1,32}$/.test(name);
+export const goodSpriteName = (name: string) => /^[a-z0-9_]{1,16}$/.test(name);
 export const goodFileName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name);
 
 export type LevelProblem = { text: string; at?: Dot };
