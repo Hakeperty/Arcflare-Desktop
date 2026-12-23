@@ -28,6 +28,9 @@ const context = require("arcflare/lib/agent/context");
 // Arcs (ArcFlare's own models) arrived in engine 1.3; an older engine has none.
 let arcs = null;
 try { arcs = require("arcflare/lib/arcs"); } catch { /* older engine */ }
+// ArcFlare's own language: what a model is told about it, when its compiler is on this computer.
+let arcproof = null;
+try { arcproof = require("arcflare/lib/arcproof"); } catch { /* older engine */ }
 
 // The ArcFlare Store (skills and MCP servers) arrived with the same engine as Arcs.
 let storemod = null;
@@ -223,7 +226,7 @@ function guessTokens(text) {
   return Math.ceil(ascii / 3.6 + (Buffer.byteLength(text) - ascii) / 1.5);
 }
 
-async function streamChat(requestId, { messages, temperature, maxTokens }) {
+async function streamChat(requestId, { messages, temperature, maxTokens, code = true }) {
   if (!messages.length) throw new Error("there is no message to answer");
   const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
@@ -234,8 +237,13 @@ async function streamChat(requestId, { messages, temperature, maxTokens }) {
   if (arc) {
     const own = messages[0] && messages[0].role === "system" ? messages[0].content : "";
     const rest = own ? messages.slice(1) : messages;
-    messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
+    messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", nCtx: m.ctx, code, extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
     if (temperature == null && arc.sampling && arc.sampling.temperature != null) temperature = arc.sampling.temperature;
+  } else if (code && arcproof) {
+    // A plain model gets the guide to ArcProof after the chat's own system prompt.
+    const guide = arcproof.forChat({ nCtx: m.ctx });
+    const own = messages[0].role === "system" ? messages[0].content : "";
+    if (guide) messages = [{ role: "system", content: [own, guide].filter(Boolean).join("\n\n") }, ...(messages[0].role === "system" ? messages.slice(1) : messages)];
   }
   const fit = await fitToContext(messages, m, maxTokens);
   if (!chats.has(requestId)) throw new Error("stopped");
@@ -336,6 +344,7 @@ Use small, conservative amounts unless the request is emphatic.`;
     messages: [{ role: "system", content: system }, { role: "user", content: instruction }],
     temperature: 0.2,
     maxTokens: 400,
+    code: false, // the answer is a list of operations
   });
   const m = /\[[\s\S]*\]/.exec(r.text);
   if (!m) return null;

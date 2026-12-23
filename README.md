@@ -25,6 +25,12 @@ the `arcflare` command never disagree, and they share one settings file
 | **Arcs** | Models → Arcs: ArcFlare's own models. Each is an open base (Apache-2.0 or MIT) picked for your free VRAM, running under ArcFlare's instructions. **Use** loads the base and sets the Arc for Chat and the Agent; its instructions are added in the main process and never shown. The choice is the same `arc` setting `arcflare arcs use` writes. |
 | **Harnesses** | Open OpenCode, Hermes, Codex or the ArcFlare agent in a terminal, already pointed at your model. |
 
+## ArcProof first
+
+When the compiler of ArcProof, ArcFlare's own proven language, is on your computer, Chat and the agent write new programs in it, unless you name
+another language or your project is written in one. The Arcs are told so most strongly and always have the guide to the language with them. It is
+the same as in the CLI, whose README has the details. The skill `arcproof` switches it on and off.
+
 ## How editing a 3D model works
 
 Generated meshes are welded on load, so neighbouring faces share vertices. A

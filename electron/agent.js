@@ -256,7 +256,7 @@ module.exports = function createAgents(eng) {
       skills, nCtx: m.ctx, maxSteps: 40,
       // What the model file declares wins over the Arc's general setting.
       sampling: arc ? { ...(arc.sampling || {}), ...(meta.sampling || {}) } : meta.sampling || null,
-      systemPrompt: arc ? eng.arcs.compose(arc, { surface: "agent" }) : undefined,
+      systemPrompt: arc ? eng.arcs.compose(arc, { surface: "agent", nCtx: m.ctx }) : undefined,
       approve: approver(s),
       onEvent: (ev) => onEvent(s, ev),
     });

@@ -316,6 +316,25 @@ test("a phone turn that fails outside the chat does not block the turns after it
   } finally { console.error = err; }
 });
 
+test("with the ArcProof compiler here a chat gets its guide, and an edit of a 3D model does not", async () => {
+  const dir = join(process.env.ARCFLARE_HOME, "arcproof");
+  const asked = await strictLlama(32768);
+  const ask = async () => { await eng.chat("ap", { messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "hi" }] }); return asked.at(-1); };
+  assert.equal((await ask())[0].content, "Be brief.", "without the compiler nothing is added");
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(join(dir, "bin", process.platform === "win32" ? "arcproof.exe" : "arcproof"), "x");
+  writeFileSync(join(dir, "guide.md"), "GUIDE: every loop has invariants.");
+  try {
+    const sent = await ask();
+    assert.match(sent[0].content, /^Be brief\.\n\n## ArcProof[\s\S]*GUIDE/);
+    assert.equal(sent.length, 2);
+    await eng.planEdit({ instruction: "make it taller", selection: {}, ops: ["scale"] });
+    assert.doesNotMatch(asked.at(-1)[0].content, /ArcProof/);
+    await eng.chat("bare", { messages: [{ role: "user", content: "hi" }] });
+    assert.equal(asked.at(-1)[1].content, "hi", "a chat without a system prompt keeps its question");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("the phone chat uses the model's whole context, not a fixed 40 messages", async () => {
   const asked = await strictLlama(65536);
   const remote = require("../electron/remote.js")(eng);
