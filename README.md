@@ -108,3 +108,5 @@ checking off (`desktopUpdates` in `~/.arcflare/config.json`). Development runs
 ## Licence
 
 MIT
+
+The games and the ArcProof library in `electron/game-template` are not under the MIT licence: see `LICENSE.txt` there.

@@ -1,0 +1,5 @@
+The games and the library in this folder are written in ArcProof and are part of ArcProof.
+Copyright (c) 2026 Hakeperty. All rights reserved.
+
+They are not under the MIT licence of ArcFlare Desktop. The terms are ArcProof's own:
+https://github.com/Hakeperty/ArcProof/blob/main/LICENSE
