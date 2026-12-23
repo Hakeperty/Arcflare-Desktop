@@ -109,4 +109,9 @@ test("the compiler is only taken from a full path to a file", () => {
   assert.equal(game.findCompiler({ arcproof: tmp }), null);
   const p = script("");
   assert.equal(game.findCompiler({ arcproof: p }), p);
+  const own = join(tmp, "arcproof", "bin", process.platform === "win32" ? "arcproof.exe" : "arcproof");
+  mkdirSync(join(own, ".."), { recursive: true });
+  writeFileSync(own, "");
+  assert.equal(game.findCompiler({}, tmp), own);
+  assert.equal(game.findCompiler({ arcproof: p }, tmp), p);
 });

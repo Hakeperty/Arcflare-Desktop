@@ -302,7 +302,7 @@ function gameFolder(folder) {
   return dir;
 }
 function compiler() {
-  const p = game.findCompiler(serve.loadConfig());
+  const p = game.findCompiler(serve.loadConfig(), serve.HOME);
   if (!p) throw new Error("the ArcProof compiler was not found: choose it in Settings, under studio");
   return p;
 }

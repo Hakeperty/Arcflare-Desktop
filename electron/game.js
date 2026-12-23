@@ -78,14 +78,18 @@ function makeGame(folder, kind) {
   return readGame(folder);
 }
 
-/** The compiler: chosen in Settings, or `arcproof` on PATH. Always a full path, so a program in the game's folder is never taken for it. */
-function findCompiler(cfg = {}) {
+/** The compiler: chosen in Settings, the one that ArcFlare keeps in its home folder for the chat and the agent, or `arcproof` on PATH. Always a full path, so a program in the game's folder is never taken for it. */
+function findCompiler(cfg = {}, home = "") {
   const found = () => {
     const r = spawnSync(IS_WIN ? "where" : "which", ["arcproof"], { encoding: "utf8", windowsHide: true });
     return r.status === 0 ? r.stdout.split(/\r?\n/)[0].trim() : null;
   };
-  const p = cfg.arcproof || found();
-  return p && path.isAbsolute(p) && fs.statSync(p, { throwIfNoEntry: false })?.isFile() ? p : null;
+  const isFile = (p) => !!p && path.isAbsolute(p) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile();
+  if (cfg.arcproof) return isFile(cfg.arcproof) ? cfg.arcproof : null;
+  const own = path.join(home, "arcproof", "bin", IS_WIN ? "arcproof.exe" : "arcproof");
+  if (isFile(own)) return own;
+  const p = found();
+  return isFile(p) ? p : null;
 }
 
 /** Run a program in the folder; resolves with how it ended and what it said. Cancelling ends it and all it started. */
