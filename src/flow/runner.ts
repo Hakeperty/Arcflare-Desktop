@@ -72,6 +72,7 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
         ],
         temperature: 0.4,
         maxTokens: 600,
+        code: false, // rewritten text, never a program
       });
       // Thinking models can wrap the answer; keep what follows a closing think tag.
       const out = r.text.replace(/^[\s\S]*<\/think>/, "").trim();

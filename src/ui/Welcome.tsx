@@ -393,7 +393,7 @@ function HelloStep({ info, onFinish }: { info: SystemInfo | null; onFinish: (v?:
     rid.current = "hello-" + uid();
     setText(""); setErr(""); setState("talking");
     try {
-      const r = await api.chat(rid.current, { messages: [{ role: "user", content: "Say hello to me in one short, friendly sentence. I just installed ArcFlare." }] });
+      const r = await api.chat(rid.current, { messages: [{ role: "user", content: "Say hello to me in one short, friendly sentence. I just installed ArcFlare." }], code: false });
       setText((t) => t || r.text);
       setSpeed(r.tokPerSec);
       setState("done");

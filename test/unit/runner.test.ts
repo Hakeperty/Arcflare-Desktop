@@ -1,5 +1,5 @@
 // Running a flow: stop must be able to end a rewrite node's chat request, so
-// the node reports its chat id while it runs.
+// the node reports its chat id while it runs. Its text is never a program.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,13 +7,14 @@ import { runGraph, type NodeState } from "../../src/flow/runner";
 import type { Graph } from "../../src/flow/graph";
 
 test("a running rewrite node exposes its chat id, and stopping that chat fails the node", async () => {
+  let sent: { code?: boolean } | undefined;
   const pending = new Map<string, (r: { ok: boolean; error?: string; value?: unknown }) => void>();
   (globalThis as any).window = {
     arc: {
       platform: "linux",
       on: () => () => {},
-      invoke: (channel: string, id: string) => {
-        if (channel === "chat:send") return new Promise((resolve) => pending.set(id, resolve));
+      invoke: (channel: string, id: string, payload?: { code?: boolean }) => {
+        if (channel === "chat:send") { sent = payload; return new Promise((resolve) => pending.set(id, resolve)); }
         if (channel === "chat:stop") { pending.get(id)?.({ ok: false, error: "stopped" }); return Promise.resolve({ ok: true }); }
         throw new Error(`unexpected ${channel}`);
       },
@@ -34,6 +35,7 @@ test("a running rewrite node exposes its chat id, and stopping that chat fails t
   }, new Map());
   for (let i = 0; i < 50 && !states.r?.chatId; i++) await new Promise((r) => setTimeout(r, 1));
   assert.ok(states.r?.chatId, "rewrite node did not report its chat id");
+  assert.equal(sent?.code, false, "a rewrite is never a program, so it does not get ArcProof's guide");
   await (globalThis as any).window.arc.invoke("chat:stop", states.r!.chatId);
   await done;
   assert.equal(states.r?.status, "failed");

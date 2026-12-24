@@ -186,7 +186,8 @@ export const api = {
   loadModel: (id: string, opts?: { ctx?: number }) => call<LoadedModel>("models:load", id, opts ?? {}),
   unloadModel: () => call<void>("models:unload"),
 
-  chat: (requestId: string, payload: { messages: ChatMessage[]; temperature?: number; maxTokens?: number }) =>
+  // code: false when the answer is never a program (a rewrite, a greeting), so the model is not given ArcProof's guide.
+  chat: (requestId: string, payload: { messages: ChatMessage[]; temperature?: number; maxTokens?: number; code?: boolean }) =>
     call<ChatResult>("chat:send", requestId, payload),
   stopChat: (requestId: string) => call<void>("chat:stop", requestId),
   planEdit: (req: { instruction: string; selection: unknown; ops: string[] }) => call<unknown[] | null>("edit:plan", req),
