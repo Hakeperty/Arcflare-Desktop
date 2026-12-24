@@ -2,8 +2,9 @@
 // storage; the model, the prompt and the replies never leave the machine.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, on, rc, uid, type ChatMessage, type ContextUse, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
+import { api, arcproof, on, rc, uid, type ChatMessage, type ContextUse, type LoadedModel, type LocalModel, type ModelProgress, type RcStatus, type RcTurnEvent, type SystemInfo } from "../lib/api";
 import { Markdown } from "../ui/md";
+import { ArcProofTip } from "../ui/ArcProof";
 import { Meter, Progress, fmtCtx, EmptyState, pressable } from "../ui/kit";
 import { progressText, type View } from "../App";
 import { Term } from "../ui/Term";
@@ -49,6 +50,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
   const [query, setQuery] = useState("");
   const filePicker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null); // requestId while streaming
+  const [tip, setTip] = useState(false); // once: ArcProof can be installed
   const [models, setModels] = useState<LocalModel[]>([]);
   const [pick, setPick] = useState("");
   const [loadErr, setLoadErr] = useState("");
@@ -116,6 +118,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
     if ((!body && !attached?.length) || busy) return;
     const base = history ?? convo.turns;
     const user: Turn = { id: uid(), role: "user", content: body, ...(attached?.length ? { files: attached } : {}) };
+    if (body && !attached?.length) arcproof.offer(body).then((yes) => { if (yes) setTip(true); }).catch(() => {});
     const reply: Turn = { id: uid(), role: "assistant", content: "" };
     const turns = [...base, user, reply];
     const title = base.length === 0 ? (body || attached![0].name).slice(0, 48) : convo.title;
@@ -307,6 +310,7 @@ export function Chat({ active, loaded, progress, go, remote, phoneChat, openPhon
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", padding: "12px 16px" }}>
+          {tip && <div style={{ maxWidth: 820, margin: "0 auto 8px" }}><ArcProofTip onClose={() => setTip(false)} /></div>}
           {(editAt >= 0 || files.length > 0 || fileErr) && (
             <div style={{ maxWidth: 820, margin: "0 auto 8px" }} className="row wrap">
               {editAt >= 0 && <span className="muted" style={{ fontSize: 12 }}>Editing: sending replaces this question and everything after it.{" "}

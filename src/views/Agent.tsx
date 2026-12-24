@@ -5,11 +5,12 @@
 import { EmptyState } from "../ui/kit";
 import { useEffect, useRef, useState } from "react";
 import {
-  agent, api, on,
+  agent, api, arcproof, on,
   type AgentApproval, type AgentDecision, type AgentDeltaEvent, type AgentItem, type AgentItemEvent, type AgentPreview,
   type AgentSession, type AgentStatusEvent, type AgentSwitches, type LoadedModel,
 } from "../lib/api";
 import { Markdown } from "../ui/md";
+import { ArcProofTip } from "../ui/ArcProof";
 import type { View } from "../App";
 import { baseName } from "../lib/path";
 import { Sessions } from "./Sessions";
@@ -32,6 +33,7 @@ export function Agent({ loaded, go }: { loaded: LoadedModel | null; go: (v: View
   const [recent, setRecent] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [input, setInput] = useState("");
+  const [tip, setTip] = useState(false); // once: ArcProof can be installed
   const [err, setErr] = useState("");
   // ArcFlare's own tools, each with a switch. They live in the settings file
   // the `arcflare` command shares, so they are remembered and the two agree.
@@ -127,6 +129,7 @@ export function Agent({ loaded, go }: { loaded: LoadedModel | null; go: (v: View
     setErr("");
     setInput("");
     stick.current = true;
+    arcproof.offer(t, session.folder).then((yes) => { if (yes) setTip(true); }).catch(() => {});
     // On failure, put the message back unless something new was typed meanwhile.
     try { await agent.send(session.sessionId, t); } catch (e) { setErr((e as Error).message); setInput((cur) => cur || input); }
   }
@@ -249,6 +252,7 @@ export function Agent({ loaded, go }: { loaded: LoadedModel | null; go: (v: View
 
       {/* input */}
       <div style={{ borderTop: "1px solid var(--border)", padding: "12px 16px" }}>
+        {tip && <div style={{ maxWidth: 860, margin: "0 auto 8px" }}><ArcProofTip onClose={() => setTip(false)} /></div>}
         <div style={{ maxWidth: 860, margin: "0 auto" }} className="row">
           <textarea className="textarea grow" rows={Math.min(8, Math.max(2, input.split("\n").length))} value={input}
             disabled={!session}

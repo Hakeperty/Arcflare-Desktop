@@ -6,6 +6,8 @@ const { findCompiler, noCompiler } = require("./game");
 
 let ap = null;
 try { ap = require("arcflare/lib/arcproof-install"); } catch { /* older engine: it cannot download ArcProof */ }
+let lang = null;
+try { lang = require("arcflare/lib/arcproof"); } catch { /* older engine */ }
 
 const HOURS = 3600e3;
 
@@ -69,5 +71,12 @@ module.exports = function createArcProof({ eng, home, cfg, enabled, platform = p
   /** Why the game tab has no compiler. */
   const missing = () => noCompiler(platform, arch, offered());
 
-  return { state, install, missing };
+  /**
+   * Whether to show, once, under the first request for a new program, that ArcProof can be installed. The engine decides,
+   * the same as in the CLI (lib/arcproof.js, offer): Linux x86-64, no compiler here, no other language named, not in a
+   * folder that is a project in another language, and only once per computer for the CLI and the app together.
+   */
+  const offer = (text, cwd) => !!(lang && lang.offer && lang.offer(String(text || ""), { cwd: cwd || null, home, platform, arch }));
+
+  return { state, install, missing, offer };
 };

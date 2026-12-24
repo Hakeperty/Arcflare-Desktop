@@ -377,6 +377,8 @@ export const arcproof = {
   state: (asked = false) => call<ArcProofState>("arcproof:state", asked),
   /** Installs or updates. Returns the job to watch. */
   install: () => call<Job>("arcproof:install"),
+  /** Whether to say, this once, that ArcProof can be installed: true only for the first request for a new program. */
+  offer: (text: string, folder?: string) => call<boolean>("arcproof:offer", text, folder ?? null),
 };
 
 export const agent = {

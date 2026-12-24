@@ -71,3 +71,40 @@ export function ArcProofOffer({ arc, settings = false }: { arc: ArcProof; settin
     </div>
   );
 }
+
+/**
+ * Said once, under the first request for a new program, when ArcProof is not here (the engine decides when: arcproof.offer).
+ * "no thanks" ends it for good; Settings keeps its own button.
+ */
+export function ArcProofTip({ onClose }: { onClose: () => void }) {
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  const job = useJob(jobId);
+  const get = async () => {
+    setErr("");
+    try { setJobId((await arcproof.install()).id); } catch (e) { setErr((e as Error).message); }
+  };
+  if (job?.state === "done") {
+    return (
+      <div className="row wrap muted" style={{ gap: 8, fontSize: 12 }} data-arcproof-tip>
+        <span>ArcProof is installed. New programs are written in it from your next message.</span>
+        <button className="btn ghost sm" onClick={onClose}>close</button>
+      </div>
+    );
+  }
+  return (
+    <div className="col" style={{ gap: 6, fontSize: 12 }} data-arcproof-tip>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <span className="muted">ArcFlare can write programs in ArcProof, a language that proves a program before it runs. It is not on this computer yet (less than 2 MB).</span>
+        {!jobId && (
+          <span className="row" style={{ gap: 8 }}>
+            <button className="btn sm" onClick={get}>get ArcProof</button>
+            <button className="btn ghost sm" onClick={onClose}>no thanks</button>
+          </span>
+        )}
+      </div>
+      {job && <JobStatus job={job} />}
+      {err && <div className="err" role="alert">{err}</div>}
+    </div>
+  );
+}

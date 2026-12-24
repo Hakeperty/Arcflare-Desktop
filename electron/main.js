@@ -310,6 +310,7 @@ const arcproof = require("./arcproof")({ eng, home: serve.HOME, cfg: serve.loadC
   enabled: () => { const c = serve.loadConfig(); return c.desktopUpdates !== false && !require("arcflare/lib/update").disabled(c); } });
 handle("arcproof:state", (asked) => arcproof.state(asked));
 handle("arcproof:install", () => arcproof.install());
+handle("arcproof:offer", (text, cwd) => arcproof.offer(text, cwd));
 handle("game:recent", () => recentFolders(GAMES).filter((f) => fs.existsSync(f)));
 handle("game:open", (folder) => {
   const r = game.readGame(gameFolder(folder));

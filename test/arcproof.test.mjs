@@ -134,3 +134,20 @@ test("a compiler that was put there by hand is said to be so, and is not called 
   const gone = await make({ cfg: () => ({ arcproof: "/no/such/arcproof" }) }).state();
   assert.deepEqual([gone.compiler, gone.chosen], [null, "/no/such/arcproof"]);
 });
+
+test("the chat and the agent say once that ArcProof can be installed, under the first request for a new program", () => {
+  clean();
+  rmSync(join(home, "arcproof-offered"), { force: true });
+  assert.equal(make({ platform: "darwin", arch: "arm64" }).offer("Write a tool that counts words"), false, "no compiler is made for it");
+  const a = make();
+  assert.equal(a.offer("What is the capital of France?"), false);
+  assert.equal(a.offer("Write a Python script that renames files"), false, "another language named");
+  const proj = mkdtempSync(join(tmp, "proj-"));
+  writeFileSync(join(proj, "package.json"), "{}");
+  assert.equal(a.offer("Write a tool that counts words", proj), false, "a project in another language");
+  assert.equal(a.offer("Write a tool that counts words"), true);
+  assert.equal(a.offer("Make a game"), false, "once, for the CLI and the app together");
+  assert.ok(existsSync(join(home, "arcproof-offered")));
+  assert.ok(!existsSync(join(home, "arcproof")), "nothing is downloaded");
+  rmSync(join(home, "arcproof-offered"), { force: true });
+});
