@@ -32,7 +32,7 @@ When the compiler of ArcProof, ArcFlare's own proven language, is on your comput
 another language or your project is written in one. The Arcs are told so most strongly and always have the guide to the language with them. It is
 the same as in the CLI, whose README has the details. The skill `arcproof` switches it on and off.
 
-The Game tab and **Settings → ArcProof** install the compiler when you press the button, less than 1 MB from the
+The Game tab and **Settings → ArcProof** install the compiler when you press the button, less than 2 MB from the
 [releases of ArcProof](https://github.com/Hakeperty/ArcProof/releases) on GitHub: the compiler, its guide, its library and
 [its licence](https://github.com/Hakeperty/ArcProof/blob/main/LICENSE). You see the progress and can cancel. The download is checked, and the new
 compiler is tried before it takes the place of an old one. A newer version is shown there too, and is installed when you press **update**. The
