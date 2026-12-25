@@ -330,6 +330,10 @@ test("with the ArcProof compiler here a chat gets its guide, and an edit of a 3D
     assert.equal(sent.length, 2);
     await eng.planEdit({ instruction: "make it taller", selection: {}, ops: ["scale"] });
     assert.doesNotMatch(asked.at(-1)[0].content, /ArcProof/);
+    // A request for another language gets the rule without the guide.
+    await eng.chat("py", { messages: [{ role: "user", content: "Write a Python script that renames files" }] });
+    assert.match(asked.at(-1)[0].content, /not for this request/);
+    assert.doesNotMatch(asked.at(-1)[0].content, /GUIDE/);
     await eng.chat("bare", { messages: [{ role: "user", content: "hi" }] });
     assert.equal(asked.at(-1)[1].content, "hi", "a chat without a system prompt keeps its question");
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -234,14 +234,16 @@ async function streamChat(requestId, { messages, temperature, maxTokens, code = 
   // prompt is added after them. They are put on here, in the main process, so
   // the page never holds them.
   const arc = activeArc();
+  // The request being answered decides how much is said about ArcProof (arcflare lib/arcproof.js, plan).
+  const message = arcproof && arcproof.requestOf ? arcproof.requestOf(messages) : "";
   if (arc) {
     const own = messages[0] && messages[0].role === "system" ? messages[0].content : "";
     const rest = own ? messages.slice(1) : messages;
-    messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", nCtx: m.ctx, code, extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
+    messages = [{ role: "system", content: arcs.compose(arc, { surface: "chat", nCtx: m.ctx, code, message, extra: own === DEFAULT_CHAT_SYSTEM ? "" : own }) }, ...rest];
     if (temperature == null && arc.sampling && arc.sampling.temperature != null) temperature = arc.sampling.temperature;
   } else if (code && arcproof) {
     // A plain model gets the guide to ArcProof after the chat's own system prompt.
-    const guide = arcproof.forChat({ nCtx: m.ctx });
+    const guide = arcproof.forChat({ nCtx: m.ctx, message });
     const own = messages[0].role === "system" ? messages[0].content : "";
     if (guide) messages = [{ role: "system", content: [own, guide].filter(Boolean).join("\n\n") }, ...(messages[0].role === "system" ? messages.slice(1) : messages)];
   }
