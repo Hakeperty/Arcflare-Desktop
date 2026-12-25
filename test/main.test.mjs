@@ -454,6 +454,28 @@ test("MCP servers that finish starting after the agent session closed are stoppe
   } finally { run.connectMcp = real; }
 });
 
+test("an open agent session writes in ArcProof from the next message after it was installed, and keeps the conversation", async () => {
+  const asked = await strictLlama(32768);
+  const dir = join(process.env.ARCFLARE_HOME, "arcproof"), folder = join(tmp, "proj-arcproof");
+  mkdirSync(folder, { recursive: true });
+  const agents = require("../electron/agent.js")(eng);
+  const s = await agents.open(folder, { machine: false, desktop: false, web: false });
+  const say = async (text) => { await agents.send(s.sessionId, text); return asked.at(-1); };
+  try {
+    assert.doesNotMatch((await say("one"))[0].content, /ArcProof first/);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    mkdirSync(join(dir, "skills", "arcproof"), { recursive: true });
+    writeFileSync(join(dir, "bin", process.platform === "win32" ? "arcproof.exe" : "arcproof"), "x");
+    writeFileSync(join(dir, "guide.md"), "GUIDE");
+    writeFileSync(join(dir, "skills", "arcproof", "SKILL.md"), "---\nname: arcproof\ndescription: d\n---\nx\n");
+    const sent = await say("two");
+    assert.match(sent[0].content, /ArcProof first/);
+    assert.deepEqual(sent.slice(1).map((m) => m.content), ["one", "ok", "two"]);
+    const before = sent[0].content;
+    assert.equal((await say("three"))[0].content, before, "and then it stays as it is");
+  } finally { agents.close(s.sessionId); rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ------------------------------------------------------------- comfyui (2) ----
 
 test("a ComfyUI workflow that finishes without an image fails instead of waiting forever", async () => {

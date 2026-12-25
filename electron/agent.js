@@ -18,6 +18,8 @@ const run = require("arcflare/lib/agent/run");
 const skillsmod = require("arcflare/lib/agent/skills");
 const trust = require("arcflare/lib/agent/trust");
 const models = require("arcflare/lib/models");
+let arcproof = null;
+try { arcproof = require("arcflare/lib/arcproof"); } catch { /* older engine */ }
 
 const MAX_TOOL_OUT = 6000;   // characters of a tool result kept for the screen
 const MAX_ITEMS = 600;       // transcript entries kept per session
@@ -225,6 +227,9 @@ module.exports = function createAgents(eng) {
     s.pending.clear();
   }
 
+  /** What an agent's instructions were made for. When it is not the same any more, the agent is made again and keeps the conversation. */
+  const keyOf = (m, arc) => ({ model: `${m.port}|${m.servedId}|${m.ctx}|${arc ? arc.id : ""}`, arcproof: !!(arcproof && arcproof.active()) });
+
   async function build(s) {
     const m = await eng.ensureChatModel();
     const meta = (() => { try { const mod = models.resolve(models.discover({ meta: true }), m.id); return mod ? models.loadMeta(mod) || {} : {}; } catch { return {}; } })();
@@ -265,7 +270,7 @@ module.exports = function createAgents(eng) {
     // Refuse any tool the model asks for after Stop was pressed.
     const exec = s.agent.execute;
     s.agent.execute = (name, args) => (s.stopping ? Promise.resolve("ERROR: stopped by the user") : exec(name, args));
-    s.modelKey = `${m.port}|${m.servedId}|${m.ctx}|${arc ? arc.id : ""}`;
+    s.modelKey = keyOf(m, arc);
     s.modelName = m.name || m.id;
   }
 
@@ -308,8 +313,10 @@ module.exports = function createAgents(eng) {
     try {
       const m = await eng.ensureChatModel();
       const arcNow = eng.activeArc ? eng.activeArc() : null;
-      if (!s.agent || s.modelKey !== `${m.port}|${m.servedId}|${m.ctx}|${arcNow ? arcNow.id : ""}`) {
-        upsert(s, { id: id(), kind: "note", text: s.agent ? "the model changed — reconnecting, the conversation is kept" : "starting the agent…" });
+      const key = keyOf(m, arcNow);
+      if (!s.agent || s.modelKey.model !== key.model || s.modelKey.arcproof !== key.arcproof) {
+        upsert(s, { id: id(), kind: "note", text: !s.agent ? "starting the agent…" : s.modelKey.model !== key.model ? "the model changed — reconnecting, the conversation is kept"
+          : `ArcProof is ${key.arcproof ? "here now" : "no longer here"} — the agent starts again, the conversation is kept` });
         await build(s);
       }
       // Stop pressed while the model was (re)loading or the session starting:
