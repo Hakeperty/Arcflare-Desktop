@@ -410,6 +410,12 @@ input[type="color"]::-webkit-color-swatch { border: none; }
 .game-cursor, .game-mark { position: absolute; pointer-events: none; box-shadow: 0 0 0 1px var(--accent), 0 0 0 2px rgba(0, 0, 0, .6); }
 .game-mark { box-shadow: 0 0 0 2px var(--danger), 0 0 0 4px rgba(0, 0, 0, .5); }
 .game-thumb { display: block; flex: none; background: #1c2033; }
+.game-steps { display: grid; grid-template-columns: minmax(0, 1fr) 260px; flex: 1; min-height: 0; }
+.game-steps > .gridbg canvas { display: block; margin: auto; flex: none; background: #1c2033; }
+.game-steps > .col { border-left: 1px solid var(--border); overflow-y: auto; padding: 12px; gap: 10px; }
+.game-steps > .col > * { flex: none; }
+.game-step { display: flex; flex-direction: column; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
+.game-step.off canvas { opacity: .35; }
 .game-list { padding: 4px; }
 .game-file, .game-pick { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); }
 .game-file:hover, .game-pick:hover { color: var(--fg); background: var(--surface-2); }

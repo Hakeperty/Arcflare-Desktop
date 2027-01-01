@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { api, fileUrl } from "../../lib/api";
 import { fill, freeLetter, goodSpriteName, importPixels, MAX, MEANS, put, TILE, WORDS, type Art, type Color, type Word } from "../../lib/game";
 import { Field, Panel } from "../../ui/kit";
+import { GameSteps, type Stepping } from "./GameSteps";
 import { PaintGrid, Thumb, type Paint } from "./GamePaint";
 
 type Edit = (fn: (a: Art) => Art, stroke?: string) => void;
@@ -13,11 +14,12 @@ type Open = { kind: "tile" | "sprite"; id: string };
 const hex = (c: Color) => `#${[c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const blank = (w: number, h: number) => Array.from({ length: h }, () => ".".repeat(w));
 
-export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
+export function GamePictures({ art, edit, stepping }: { art: Art; edit: Edit; stepping: Stepping }) {
   const [open, setOpen] = useState<Open>({ kind: "tile", id: art.tiles[0]?.sign ?? "" });
   const [frame, setFrame] = useState(0);
   const [ink, setInk] = useState("");
   const [filling, setFilling] = useState(false);
+  const [inSteps, setInSteps] = useState(false);
   const [err, setErr] = useState("");
 
   const tile = open.kind === "tile" ? art.tiles.find((t) => t.sign === open.id) : undefined;
@@ -64,13 +66,24 @@ export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
     } catch (e) { setErr((e as Error).message); }
   }
 
+  const drawing = inSteps && rows.length > 0;
   const show = (o: Open) => { setOpen(o); setFrame(0); setErr(""); };
   const letter = freeLetter(art.colors.map((c) => c.letter));
 
   return (
     <>
-      <div className="game-main">
-        {rows.length === 0 ? <div className="empty" style={{ margin: 20 }}>Choose a picture on the right, or add one.</div> : <>
+      <div className={`game-main${drawing ? " wide" : ""}`}>
+        {rows.length === 0 ? <div className="empty" style={{ margin: 20 }}>Choose a picture on the right, or add one.</div> : drawing ? (
+          <GameSteps key={`${open.kind} ${open.id} ${at}`} {...stepping} id={`${open.kind} ${open.id} ${at}`} kind="picture" name={tile ? `tile ${tile.sign}` : open.id} w={w} h={h} rows={rows} art={art} close={() => setInSteps(false)}
+            use={(make) => edit((a) => {
+              const got = make(a);
+              return {
+                ...a, colors: got.colors,
+                tiles: tile ? a.tiles.map((t) => (t.sign === open.id ? { ...t, rows: got.rows } : t)) : a.tiles,
+                sprites: sprite ? a.sprites.map((s) => (s.name === open.id ? { ...s, rows: [...s.rows.slice(0, at * h), ...got.rows, ...s.rows.slice((at + 1) * h)] } : s)) : a.sprites,
+              };
+            })} />
+        ) : <>
           <div className="row wrap game-bar">
             <button className={`btn sm${!filling ? " on" : ""}`} aria-pressed={!filling} onClick={() => setFilling(false)}>paint</button>
             <button className={`btn sm${filling ? " on" : ""}`} aria-pressed={filling} onClick={() => setFilling(true)}>fill</button>
@@ -81,6 +94,7 @@ export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
               </select>
             )}
             <span className="grow" />
+            <button className="btn sm" title="a chat model draws it from simple shapes" onClick={() => setInSteps(true)}>draw in steps</button>
             <button className="btn sm" onClick={bringIn}>import png</button>
             <button className="btn sm danger" onClick={() => edit((a) => ({ ...a, tiles: tile ? a.tiles.filter((t) => t !== tile) : a.tiles, sprites: sprite ? a.sprites.filter((s) => s !== sprite) : a.sprites }))}>remove</button>
           </div>
@@ -98,7 +112,7 @@ export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
           )}
         </>}
       </div>
-      <div className="game-side col">
+      {!drawing && <div className="game-side col">
         <Panel title={`colors · ${art.colors.length}`}>
           <div className="game-colors">
             {art.colors.map((c) => <button key={c.letter} className={`game-color${c.letter === color ? " on" : ""}`} style={{ background: hex(c) }} aria-pressed={c.letter === color} aria-label={`color ${c.letter}, ${hex(c)}`} title={c.letter} onClick={() => setInk(c.letter)} />)}
@@ -121,7 +135,7 @@ export function GamePictures({ art, edit }: { art: Art; edit: Edit }) {
           </div>
           <NewSprite used={art.sprites.map((s) => s.name)} add={(name, sw, sh) => { edit((a) => ({ ...a, sprites: [...a.sprites, { name, frames: 1, w: sw, h: sh, rows: blank(sw, sh), notes: [] }] })); show({ kind: "sprite", id: name }); }} />
         </Panel>
-      </div>
+      </div>}
     </>
   );
 }

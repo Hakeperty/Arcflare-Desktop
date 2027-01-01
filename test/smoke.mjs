@@ -319,6 +319,10 @@ try {
   gameCheck("an unsaved change outlives leaving the studio", levelRows()[3][5] === "#", `the row is ${levelRows()[3]}`);
   await press("art.txt");
   await until(`!!document.querySelector('canvas[aria-label^="Tile #"]')`, "the tile being drawn");
+  await press("draw in steps");
+  await until(`!!${gameButton("next: big shapes")}`, "the steps of a drawing");
+  gameCheck("drawing in steps says that it needs a chat model", await evaluate(`${gameButton("next: big shapes")}.disabled && /Load one under Models/.test(document.querySelector(".game-steps").textContent)`), "it does not");
+  await press("close");
   await press("main.arcp");
   gameCheck("the program is shown as text", await evaluate(`document.querySelector(".game-text textarea").value.includes("fn main(")`), "the program text is missing");
   // The compiler that the game needs is offered where it is missing, with its size and where it comes from, and then the offer goes away.
