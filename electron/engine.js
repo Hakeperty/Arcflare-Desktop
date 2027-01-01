@@ -226,7 +226,7 @@ function guessTokens(text) {
   return Math.ceil(ascii / 3.6 + (Buffer.byteLength(text) - ascii) / 1.5);
 }
 
-async function streamChat(requestId, { messages, temperature, maxTokens, code = true }) {
+async function streamChat(requestId, { messages, temperature, maxTokens, code = true, think = true }) {
   if (!messages.length) throw new Error("there is no message to answer");
   const m = await ensureChatModel();
   if (!chats.has(requestId)) throw new Error("stopped");
@@ -256,6 +256,7 @@ async function streamChat(requestId, { messages, temperature, maxTokens, code = 
     stream_options: { include_usage: true }, // the whole prompt's tokens; timings count only the part not cached
     temperature: temperature ?? 0.7,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    ...(think ? {} : { chat_template_kwargs: { enable_thinking: false } }), // the same switch as the engine's agent
     // Ask llama.cpp for its own timings in the final chunk.
     timings_per_token: false,
   });
