@@ -190,6 +190,8 @@ function drawLevel(c: Canvas, art: Art, steps: Step[]): string[] {
     for (const s of readShapes(step.text, "level", allowed(art, planOf(c, step.id)).map((t) => t.sign)).shapes) {
       const what = word.get(s.ink), covered = c.under?.get(s.ink);
       for (const { x, y } of places(s, w, h)) {
+        // Emptying takes ground away, never the start, the goal or an enemy, except in a step that the person asked for.
+        if (!what && step.id !== MORE.id && !["solid", "ledge"].includes(word.get(level.rows[y][x]) ?? "")) continue;
         if (!what || what === "solid" || what === "ledge") level = placeTile(level, art, x, y, covered && word.get(level.rows[y - 1]?.[x]) === "solid" ? covered : s.ink);
         else if (what === "take") { let up = y; while (up >= 0 && !free(x, up)) up--; if (up >= 0) level = placeTile(level, art, x, up, s.ink); }
         else {

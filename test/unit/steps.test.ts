@@ -82,6 +82,12 @@ test("things in a level stand on the ground, not in it and not over a gap, and t
   assert.deepEqual(levelProblems({ w: 12, h: 6, rows, notes: [], end: [] }, game), []);
 });
 
+test("emptying takes ground away, but the start and the goal only when the person asks for a step", () => {
+  const c = canvas("level", 4, 2, ["S..D", "####"]), text = "rect empty 0 0 4 2";
+  assert.deepEqual(drawSteps(c, game, [{ id: "parts", text }]).rows, ["S..D", "...."]);
+  assert.deepEqual(drawSteps(c, game, [{ id: "more", text }]).rows, ["....", "...."]);
+});
+
 test("the ground under grass is what the other levels of the game have there", () => {
   const under = underOf([["....", "####", "%%%%", "%%%%"]], game);
   assert.deepEqual([...under], [["#", "%"]]);

@@ -12,7 +12,7 @@ import { drawLevel, drawRows, tilePictures } from "./GamePaint";
 /** `levels` gives the rows of every level of the game. */
 export type Stepping = { folder: string; loaded: LoadedModel | null; levels: () => string[][] };
 /** What is kept of a drawing. `seen` is the picture in the game when it was last used or begun: when that changed by hand, the steps no longer fit it. */
-type Kept = { key: string; subject: string; base: string[]; steps: Step[]; seen: string };
+type Kept = { key: string; subject: string; base: string[]; steps: Step[]; seen: string; used: boolean };
 
 const STORE = "arcflare.game.steps";
 const KEEP = 20;
@@ -29,6 +29,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   const [base, setBase] = useState(first?.base ?? empty(w, h));
   const [steps, setSteps] = useState<Step[]>(first?.steps ?? []);
   const [seen, setSeen] = useState(rows.join(""));
+  const [used, setUsed] = useState(first?.used ?? false); // what is in the game came from these steps
   const [at, setAt] = useState(steps.length); // how many steps are shown
   const [wish, setWish] = useState("");
   const [live, setLive] = useState<Step | null>(null);
@@ -40,8 +41,8 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   useEffect(() => () => { stopped.current = true; if (chat.current) api.stopChat(chat.current); }, []);
   useEffect(() => {
     if (!steps.length) return;
-    try { localStorage.setItem(STORE, JSON.stringify([{ key, subject, base, steps, seen }, ...readKept().filter((k) => k.key !== key)].slice(0, KEEP))); } catch { /* full or blocked: the steps last until this is closed */ }
-  }, [key, subject, base, steps, seen]);
+    try { localStorage.setItem(STORE, JSON.stringify([{ key, subject, base, steps, seen, used }, ...readKept().filter((k) => k.key !== key)].slice(0, KEEP))); } catch { /* full or blocked: the steps last until this is closed */ }
+  }, [key, subject, base, steps, seen, used]);
 
   const [under] = useState(() => (kind === "level" ? underOf(levels(), art) : undefined));
   const canvas: Canvas = useMemo(() => ({ kind, w, h, base, under }), [kind, w, h, base, under]);
@@ -83,7 +84,8 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   }
   const stop = () => { stopped.current = true; if (chat.current) api.stopChat(chat.current); };
   const change = (patch: Partial<Step>) => setSteps((all) => all.map((s, i) => (i === at - 1 ? { ...s, ...patch } : s)));
-  const put = () => { const result = drawSteps(canvas, art, shown); setSeen(result.rows.join("")); use((a) => drawSteps(canvas, a, shown)); setNote(`This is in the game now. Undo takes it back.`); };
+  const put = () => { const result = drawSteps(canvas, art, shown); setSeen(result.rows.join("")); setUsed(true); use((a) => drawSteps(canvas, a, shown)); setNote(`This is in the game now. Undo takes it back.`); };
+  const replaces = !isBlank(rows) && !used && base.join() !== rows.join();
   const ready = !!loaded || byItself(next) !== null;
 
   return (
@@ -91,7 +93,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
       <div className="row wrap game-bar">
         <b style={{ fontSize: 13 }}>{kind === "level" ? "build" : "draw"} {name} in steps</b>
         <span className="grow" />
-        <button className="btn sm primary" disabled={running || at === 0} onClick={put}>use this</button>
+        <button className="btn sm primary" disabled={running || at === 0} title={replaces ? "what is there now is replaced; undo takes it back" : undefined} onClick={put}>{replaces ? "replace with this" : "use this"}</button>
         <button className="btn sm" onClick={close}>close</button>
       </div>
       <div className="game-steps">
