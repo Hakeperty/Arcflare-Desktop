@@ -1,5 +1,5 @@
 // Checking a circuit board design in the studio's flow with ArcLab, which is not part of the app: the person chooses its folder in
-// Settings. ArcLab runs the design, a program that a model wrote, without network and without the right to write files.
+// Settings. ArcLab itself (pilot/tools.py there, with unshare) runs the design, a program that a model wrote, without network and without the right to write files.
 
 const fs = require("fs");
 const path = require("path");
@@ -37,7 +37,7 @@ async function check(folder, text, file, signal) {
   const said = r.stdout.trim();
   // Python also ends with 1 when the script itself breaks, and then it says nothing on stdout.
   if (!said || (r.code !== 0 && r.code !== 1)) {
-    throw Object.assign(new Error(said || "ArcLab stopped without an answer"), { stderr: r.stderr });
+    throw Object.assign(new Error(said || `ArcLab stopped without an answer: ${r.stderr.trim().split("\n").pop() || `ended with ${r.code ?? r.killedBy}`}`), { stderr: r.stderr });
   }
   const head = r.code === 0
     ? "No errors found. ArcLab does not know what you asked for, so read the design before you order a board."

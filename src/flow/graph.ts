@@ -186,7 +186,8 @@ export default () => (
   </board>
 )`;
 
-type T = { name: string; build: (id: () => string) => Graph };
+/** `arclab`: only offered when the folder of ArcLab is chosen. */
+type T = { name: string; arclab?: true; build: (id: () => string) => Graph };
 
 function chain(id: () => string, specs: { kind: NodeKind; data?: FlowNode["data"] }[]): Graph {
   const nodes: FlowNode[] = specs.map((s, i) => ({ id: id(), kind: s.kind, x: 40 + i * 300, y: 80 + (i % 2) * 40, data: s.data ?? {} }));
@@ -230,6 +231,7 @@ export const TEMPLATES: T[] = [
   },
   {
     name: "Text → circuit board",
+    arclab: true,
     build: (id) => chain(id, [
       { kind: "prompt", data: { text: "A power light: a header brings in 3.3 V, at most 100 mA, and a red LED is on with about 3 mA. 20 x 15 mm." } },
       { kind: "rewrite", data: { instruction: BOARD_GUIDE, maxTokens: 4096 } },

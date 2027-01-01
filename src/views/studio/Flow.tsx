@@ -213,7 +213,7 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
           <button key={k} className="btn sm" style={{ justifyContent: "flex-start" }} onClick={() => addNode(k)}>+ {TITLES[k]}</button>
         ))}
         <div className="label" style={{ marginTop: 10 }}>templates</div>
-        {TEMPLATES.map((t, i) => (arclab || !t.build(uid).nodes.some((n) => n.kind === "circuit")) && <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
+        {TEMPLATES.map((t, i) => (arclab || !t.arclab) && <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
         <div className="label" style={{ marginTop: 10 }}>file</div>
         <button className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => {
           const blob = new Blob([serializeGraph(graph)], { type: "application/json" });

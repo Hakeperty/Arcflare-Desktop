@@ -51,6 +51,6 @@ test("a design is saved and given to ArcLab, and its findings come back with the
 
 test("a check that did not happen is never shown as a result", linux, async () => {
   await assert.rejects(check("import sys\nprint('cannot check: no part X')\nsys.exit(2)"), /cannot check: no part X/);
-  await assert.rejects(check("raise SystemError('broken')"), (e) => /without an answer/.test(e.message) && /broken/.test(e.stderr)); // Python ends with 1 here too
+  await assert.rejects(check("raise SystemError('broken')"), (e) => /without an answer: .*broken/.test(e.message) && /broken/.test(e.stderr)); // Python ends with 1 here too
   await assert.rejects(check("print('ok')", " \n"), /no design/);
 });
