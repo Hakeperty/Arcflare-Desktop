@@ -112,6 +112,10 @@ Settings → updates has **check now**, the current version, and a switch to tur
 checking off (`desktopUpdates` in `~/.arcflare/config.json`). Development runs
 (`npm run dev`) never check.
 
+## Help and contact
+
+Questions and help: [arcflare.owner@gmail.com](mailto:arcflare.owner@gmail.com). News: [Bluesky](https://bsky.app/profile/arc-flare.bsky.social). Bugs: [arcflare.net/report](https://arcflare.net/report).
+
 ## Licence
 
 MIT
