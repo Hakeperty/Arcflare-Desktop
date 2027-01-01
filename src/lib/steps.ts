@@ -104,8 +104,12 @@ function fit(shapes: Shape[], w: number, h: number): Shape[] {
   const left = Math.min(...xs), top = Math.min(...ys), wide = Math.max(...xs) - left + 1, high = Math.max(...ys) - top + 1;
   const by = Math.min((w - 2 * free) / wide, (h - 2 * free) / high);
   const dx = (w - wide * by) / 2, dy = h - free - high * by;
-  // Of a right or bottom side the far edge of the dot is scaled, so that shapes that touched still do.
-  return shapes.map((s) => ({ ...s, n: s.n.map((v, i) => Math.round((v - (i % 2 ? top : left) + Number(i > 1)) * by + (i % 2 ? dy : dx)) - Number(i > 1)) }));
+  // Of a right or bottom side (the third and fourth number) the far edge of the dot is scaled, so that shapes that touched still do.
+  const place = (v: number, i: number) => {
+    const far = i > 1 ? 1 : 0;
+    return Math.round(i % 2 ? (v - top + far) * by + dy : (v - left + far) * by + dx) - far;
+  };
+  return shapes.map((s) => ({ ...s, n: s.n.map(place) }));
 }
 
 // ------------------------------------------------------------------ steps ----
@@ -386,3 +390,7 @@ export async function makeStep(ask: (messages: ChatMessage[], most: number) => P
   if (first.text) return { step: first, problem };
   throw new Error(`the model did not draw: ${still}. Try this step again, or load a larger model`);
 }
+
+/** Whether using the steps throws away a picture that they did not begin from. `seen` is what the steps last put in the game, or null. */
+export const replacesPicture = (rows: string[], base: string[], seen: string | null) =>
+  !isBlank(rows) && base.join() !== rows.join() && rows.join("") !== seen;

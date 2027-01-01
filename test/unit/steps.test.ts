@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ChatMessage } from "../../src/lib/api";
 import { levelProblems, readArt, type Art } from "../../src/lib/game";
-import { askFor, drawSteps, makeStep, MOST, nextStep, readShapes, stepProblem, stuck, underOf, writeShapes, type Canvas, type Step } from "../../src/lib/steps";
+import { askFor, drawSteps, makeStep, MOST, nextStep, readShapes, replacesPicture, stepProblem, stuck, underOf, writeShapes, type Canvas, type Step } from "../../src/lib/steps";
 
 const blank = (w: number, h: number) => Array.from({ length: h }, () => ".".repeat(w));
 const canvas = (kind: Canvas["kind"], w: number, h: number, base = blank(w, h)): Canvas => ({ kind, w, h, base });
@@ -185,4 +185,13 @@ test("what the game needs and is missing is told", async () => {
   assert.match(stepProblem(c, game, [ground], { id: "things", text: "dot S 0 0" })!, /no goal/);
   assert.match(stepProblem(c, game, [ground], { id: "parts", text: "rect # 0 5 2 5" })!, /change nothing/);
   await assert.rejects(makeStep(async () => "", c, none, [], "block", ""), /no tile for this step/);
+});
+
+test("a picture that the steps did not make or begin from is not replaced without a word", () => {
+  const byHand = ["r.", ".r"], made = ["gg", "gg"], none = blank(2, 2);
+  assert.equal(replacesPicture(byHand, none, null), true);
+  assert.equal(replacesPicture(none, none, null), false);
+  assert.equal(replacesPicture(byHand, byHand, null), false); // begun from it
+  assert.equal(replacesPicture(made, none, "gggg"), false); // put there by the steps
+  assert.equal(replacesPicture(byHand, none, "gggg"), true); // changed by hand since, or undone
 });

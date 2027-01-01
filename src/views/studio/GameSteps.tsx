@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, on, uid, type LoadedModel } from "../../lib/api";
 import { isBlank, TILE, type Art } from "../../lib/game";
-import { byItself, drawSteps, makeStep, nextStep, planned, stuck, titleOf, underOf, type Canvas, type Drawn, type Step } from "../../lib/steps";
+import { byItself, drawSteps, makeStep, nextStep, planned, replacesPicture, stuck, titleOf, underOf, type Canvas, type Drawn, type Step } from "../../lib/steps";
 import { createBatcher } from "../../lib/stream";
 import { Field } from "../../ui/kit";
 import { drawLevel, drawRows, tilePictures } from "./GamePaint";
@@ -85,7 +85,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   const stop = () => { stopped.current = true; if (chat.current) api.stopChat(chat.current); };
   const change = (patch: Partial<Step>) => setSteps((all) => all.map((s, i) => (i === at - 1 ? { ...s, ...patch } : s)));
   const put = () => { const result = drawSteps(canvas, art, shown); setSeen(result.rows.join("")); setUsed(true); use((a) => drawSteps(canvas, a, shown)); setNote(`This is in the game now. Undo takes it back.`); };
-  const replaces = !isBlank(rows) && base.join() !== rows.join() && !(used && rows.join("") === seen);
+  const replaces = replacesPicture(rows, base, used ? seen : null);
   const ready = !!loaded || byItself(next) !== null;
 
   return (
