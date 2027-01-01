@@ -77,6 +77,12 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
               <button className="btn sm" onClick={() => pick("arcproof")}>browse</button>
             </div>
           </Field>
+          <Field label="arclab folder (adds circuit boards to the flow tab)">
+            <div className="row">
+              <input className="input" value={s.arclab} placeholder="only if you have ArcLab on this computer (Linux)" onChange={(e) => set("arclab", e.target.value)} />
+              <button className="btn sm" onClick={() => pick("arclab", true)}>browse</button>
+            </div>
+          </Field>
           <Field label="stable-diffusion.cpp (sd / sd-cli)">
             <div className="row">
               <input className="input" value={s.sdcpp} placeholder="searched for automatically: browse if image jobs can't find it" onChange={(e) => set("sdcpp", e.target.value)} />

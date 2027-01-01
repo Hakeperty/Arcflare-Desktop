@@ -35,15 +35,15 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
-async function runJob(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Promise<string> {
+async function runJob(node: FlowNode, start: Promise<Job>, hooks: RunHooks, key = "file"): Promise<string> {
   const job = await start;
   hooks.setState(node.id, { jobId: job.id, stage: job.stage });
   // Stop pressed while the job was being started saw no job id to cancel.
   if (hooks.stopped()) api.cancelJob(job.id).catch(() => {});
   const done = await waitForJob(job.id, (j) => hooks.setState(node.id, { progress: j.progress, stage: j.stage }));
-  const file = done.result && typeof done.result.file === "string" ? done.result.file : null;
-  if (!file) throw new Error("the job finished without a file");
-  return file;
+  const made = done.result?.[key];
+  if (typeof made !== "string" || !made) throw new Error(`the job finished without a ${key}`);
+  return made;
 }
 
 /** Run one node given its inputs. Throws with a message meant for the person. */
@@ -71,7 +71,7 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
           { role: "user", content: text },
         ],
         temperature: 0.4,
-        maxTokens: 600,
+        maxTokens: num(d.maxTokens, 600),
         code: false, // rewritten text, never a program
       });
       // Thinking models can wrap the answer; keep what follows a closing think tag.
@@ -124,6 +124,8 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
       }), hooks);
       return { type: "audio", value: file };
     }
+    case "circuit":
+      return { type: "text", value: await runJob(node, api.checkCircuit(input("design")), hooks, "report") };
     case "preview": {
       const v = inputs.in;
       if (!v) throw new Error("connect something to preview");

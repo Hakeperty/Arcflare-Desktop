@@ -17,7 +17,7 @@ const NODE_W = 240;
 
 const TITLES: Record<NodeKind, string> = {
   prompt: "prompt", rewrite: "rewrite with chat", image: "image", loadImage: "load image",
-  to3d: "image → 3d", tts: "text → speech", preview: "preview",
+  to3d: "image → 3d", tts: "text → speech", circuit: "check circuit", preview: "preview",
 };
 
 function initialGraph(): Graph {
@@ -46,6 +46,9 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
   const canvas = useRef<HTMLDivElement>(null);
   const [imgModels, setImgModels] = useState<ImageModels | null>(null);
   const [gen, setGen] = useState<GenModel[]>([]);
+  // Circuit boards are only offered to someone who chose ArcLab's folder in Settings.
+  const [arclab, setArclab] = useState(false);
+  useEffect(() => { if (active) api.settings().then((s) => setArclab(!!s.arclab)).catch(() => {}); }, [active]);
 
   useEffect(() => {
     api.imageModels().then(setImgModels).catch(() => {});
@@ -206,11 +209,11 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
       {/* palette */}
       <div style={{ borderRight: "1px solid var(--border)", padding: 10, overflowY: "auto" }} className="col">
         <div className="label"><span className="a">[ add ]</span> // nodes</div>
-        {(Object.keys(PORTS) as NodeKind[]).map((k) => (
+        {(Object.keys(PORTS) as NodeKind[]).filter((k) => k !== "circuit" || arclab).map((k) => (
           <button key={k} className="btn sm" style={{ justifyContent: "flex-start" }} onClick={() => addNode(k)}>+ {TITLES[k]}</button>
         ))}
         <div className="label" style={{ marginTop: 10 }}>templates</div>
-        {TEMPLATES.map((t, i) => <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
+        {TEMPLATES.map((t, i) => (arclab || !t.build(uid).nodes.some((n) => n.kind === "circuit")) && <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
         <div className="label" style={{ marginTop: 10 }}>file</div>
         <button className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => {
           const blob = new Blob([serializeGraph(graph)], { type: "application/json" });

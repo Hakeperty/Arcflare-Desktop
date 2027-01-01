@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runGraph, type NodeState } from "../../src/flow/runner";
-import type { Graph } from "../../src/flow/graph";
+import { TEMPLATES, type Graph } from "../../src/flow/graph";
 
 test("a running rewrite node exposes its chat id, and stopping that chat fails the node", async () => {
   let sent: { code?: boolean } | undefined;
@@ -84,4 +84,26 @@ test("stop pressed while a job is still being started cancels that job once it e
   assert.deepEqual(cancelled, ["j1"]);
   assert.equal(states.i?.status, "failed");
   assert.equal(states.i?.error, "cancelled");
+});
+
+test("the circuit node gives the design to ArcLab and passes its report on, and the design may be long", async () => {
+  let maxTokens: number | undefined, design = "";
+  (globalThis as any).window = {
+    arc: {
+      platform: "linux",
+      on: () => () => {},
+      invoke: async (channel: string, arg: string, payload?: { maxTokens?: number }) => {
+        if (channel === "chat:send") { maxTokens = payload?.maxTokens; return { ok: true, value: { text: "<board/>" } }; }
+        if (channel === "arclab:check") { design = arg; return { ok: true, value: { id: "j", state: "running", stage: "" } }; }
+        if (channel === "jobs:list") return { ok: true, value: [{ id: "j", state: "done", result: { file: "/b.tsx", report: "No errors found." } }] };
+        throw new Error(`unexpected ${channel}`);
+      },
+    },
+  };
+  let n = 0;
+  const g = TEMPLATES.find((t) => /circuit/.test(t.name))!.build(() => `n${n++}`);
+  const out = await runGraph(g, { loaded: { id: "m", name: "m" } as any, stopped: () => false, setState: () => {} }, new Map());
+  assert.equal(design, "<board/>");
+  assert.equal(maxTokens, 4096);
+  assert.deepEqual(out.get(g.nodes[3].id), { type: "text", value: "No errors found." });
 });

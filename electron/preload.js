@@ -16,6 +16,7 @@ const CHANNELS = new Set([
   "image:models", "image:generate", "comfy:status",
   "jobs:list", "jobs:cancel",
   "game:recent", "game:open", "game:make", "game:write", "game:check", "game:play",
+  "arclab:check",
   "arcproof:state", "arcproof:install", "arcproof:offer",
   "hub:catalogue", "hub:install",
   "arcs:list", "arcs:use", "arcs:install",
