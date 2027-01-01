@@ -85,7 +85,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   const stop = () => { stopped.current = true; if (chat.current) api.stopChat(chat.current); };
   const change = (patch: Partial<Step>) => setSteps((all) => all.map((s, i) => (i === at - 1 ? { ...s, ...patch } : s)));
   const put = () => { const result = drawSteps(canvas, art, shown); setSeen(result.rows.join("")); setUsed(true); use((a) => drawSteps(canvas, a, shown)); setNote(`This is in the game now. Undo takes it back.`); };
-  const replaces = !isBlank(rows) && !used && base.join() !== rows.join();
+  const replaces = !isBlank(rows) && base.join() !== rows.join() && !(used && rows.join("") === seen);
   const ready = !!loaded || byItself(next) !== null;
 
   return (
