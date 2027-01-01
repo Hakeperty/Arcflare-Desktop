@@ -60,7 +60,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
     chat.current = request;
     setLive({ id: step, text: "" });
     // code: false, because shapes are no program and the guide to ArcProof would only be in the way.
-    try { return (await api.chat(request, { messages, temperature: 0.5, maxTokens: 2500, code: false })).text; } catch (e) { if (full) return text; throw e; } finally { off(); batch.cancel(); chat.current = null; }
+    try { return (await api.chat(request, { messages, temperature: 0.5, maxTokens: 2500, code: false, think: false })).text; } catch (e) { if (full) return text; throw e; } finally { off(); batch.cancel(); chat.current = null; }
   }
 
   /** Make steps on top of the first `from`; later ones are replaced. */

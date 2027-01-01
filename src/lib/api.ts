@@ -187,7 +187,8 @@ export const api = {
   unloadModel: () => call<void>("models:unload"),
 
   // code: false when the answer is never a program (a rewrite, a greeting), so the model is not given ArcProof's guide.
-  chat: (requestId: string, payload: { messages: ChatMessage[]; temperature?: number; maxTokens?: number; code?: boolean }) =>
+  // think: false when a short answer is wanted, which a thinking model could otherwise use up before it begins.
+  chat: (requestId: string, payload: { messages: ChatMessage[]; temperature?: number; maxTokens?: number; code?: boolean; think?: boolean }) =>
     call<ChatResult>("chat:send", requestId, payload),
   stopChat: (requestId: string) => call<void>("chat:stop", requestId),
   planEdit: (req: { instruction: string; selection: unknown; ops: string[] }) => call<unknown[] | null>("edit:plan", req),
