@@ -1,32 +1,25 @@
 // Painting a level with the game's tiles, and placing its start, goal and enemies.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fill, isBlank, levelProblems, MAX, MEANS, placeTile, resizeLevel, TILE, type Art, type Dot, type Level } from "../../lib/game";
+import { fill, levelProblems, MAX, MEANS, placeTile, resizeLevel, TILE, type Art, type Dot, type Level } from "../../lib/game";
 import { Field, Panel } from "../../ui/kit";
-import { drawRows, drawSign, PaintGrid, Thumb, type Paint } from "./GamePaint";
+import { GameSteps, type Stepping } from "./GameSteps";
+import { drawLevel, PaintGrid, tilePictures, Thumb, type Paint } from "./GamePaint";
 
 type Edit = (fn: (l: Level) => Level, stroke?: string) => void;
 
-export function GameLevel({ name, level, art, edit }: { name: string; level: Level; art: Art; edit: Edit }) {
+export function GameLevel({ name, level, art, edit, stepping }: { name: string; level: Level; art: Art; edit: Edit; stepping: Stepping }) {
   const [picked, setSign] = useState("#");
   const [filling, setFilling] = useState(false);
   const [zoom, setZoom] = useState(2);
+  const [inSteps, setInSteps] = useState(false);
   const [mark, setMark] = useState<Dot | null>(null);
   const sign = art.tiles.some((t) => t.sign === picked) ? picked : ".";
   const problems = useMemo(() => levelProblems(level, art), [level, art]);
-  const pictures = useMemo(() => new Map(art.tiles.map((t) => [t.sign, isBlank(t.rows) ? null : drawRows(t.rows, art.colors)])), [art]);
+  const pictures = useMemo(() => tilePictures(art), [art]);
   useEffect(() => setMark(null), [level, name]);
 
-  const draw = useCallback((ctx: CanvasRenderingContext2D) => {
-    const s = TILE * zoom;
-    level.rows.forEach((row, y) => [...row].forEach((c, x) => {
-      if (c === ".") return;
-      const p = pictures.get(c);
-      if (p) ctx.drawImage(p, x * s, y * s, s, s);
-      else if (p === null) drawSign(ctx, c, x * s, y * s, s);
-      else { ctx.lineWidth = 1; ctx.strokeStyle = "#ff4d3d"; ctx.strokeRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3); }
-    }));
-  }, [level, pictures, zoom]);
+  const draw = useCallback((ctx: CanvasRenderingContext2D) => drawLevel(ctx, level.rows, pictures, TILE * zoom), [level, pictures, zoom]);
 
   const paint = ({ dots, erase, stroke }: Paint) => edit((l) => {
     const c = erase ? "." : sign;
@@ -55,10 +48,16 @@ export function GameLevel({ name, level, art, edit }: { name: string; level: Lev
 
   return (
     <>
-      <div className="game-main">
+      {inSteps ? (
+        <div className="game-main wide">
+          <GameSteps key={`${name} ${level.w} ${level.h}`} {...stepping} id={name} kind="level" name={name.replace(/^levels\/|\.level$/g, "")} w={level.w} h={level.h} rows={level.rows} art={art} close={() => setInSteps(false)}
+            use={(make) => edit((l) => ({ ...l, rows: make(art).rows }))} />
+        </div>
+      ) : <div className="game-main">
         <div className="row wrap game-bar">
           <button className={`btn sm${!filling ? " on" : ""}`} aria-pressed={!filling} onClick={() => setFilling(false)}>paint</button>
           <button className={`btn sm${filling ? " on" : ""}`} aria-pressed={filling} disabled={isStart} onClick={() => setFilling(true)}>fill</button>
+          <button className="btn sm" title="a chat model builds it from simple shapes" onClick={() => setInSteps(true)}>build in steps</button>
           <span className="grow" />
           <Size label="columns" value={level.w} max={MAX.levelW} set={(w) => edit((l) => resizeLevel(l, w, l.h))} />
           <Size label="rows" value={level.h} max={MAX.levelH} set={(h) => edit((l) => resizeLevel(l, l.w, h))} />
@@ -74,11 +73,11 @@ export function GameLevel({ name, level, art, edit }: { name: string; level: Lev
             ? <button key={p.text} className="chip warn" style={{ background: "none", cursor: "pointer" }} title="show the place" onClick={() => setMark({ ...p.at! })}>{p.text}</button>
             : <span key={p.text} className="chip warn">{p.text}</span>)}
         </div>
-      </div>
-      <div className="game-side col">
+      </div>}
+      {!inSteps && <div className="game-side col">
         {list("tiles", art.tiles.filter((t) => !thing(t.word)), true)}
         {list("things", art.tiles.filter((t) => thing(t.word)), false)}
-      </div>
+      </div>}
     </>
   );
 }
