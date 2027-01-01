@@ -28,7 +28,7 @@ function conversation(thread) {
   let marks = [];
   for (const m of thread.messages) {
     if (m.role === "model") {
-      if (m.text) out.push({ role: "assistant", content: m.text });
+      if (m.text.trim()) out.push({ role: "assistant", content: m.text });
       marks = m.marks.filter((k) => TOLD.includes(k));
       continue;
     }
@@ -130,7 +130,7 @@ module.exports = function createProjects(eng, agents, { file, tools }) {
     const first = next();
     if (!first) return;
     const wait = studioHasCard() ? "The studio is using the graphics card. Threads go on when it is done."
-      : first.project.folder && agents.busy() ? "The agent screen is using the model. Threads go on when it is done." : null;
+      : agents.busy() ? "The agent screen is using the model. Threads go on when it is done." : null;
     choosing = true;
     try {
       if (!wait) await eng.ensureChatModel();
@@ -142,7 +142,7 @@ module.exports = function createProjects(eng, agents, { file, tools }) {
     const turn = next();
     if (!turn || closed) return;
     if (hold) { push(turn.project, turn.thread); return; }
-    if (turn.project.folder && agents.busy()) return void pump();
+    if (agents.busy()) return void pump();
     await run(turn);
     void pump();
   }
@@ -173,9 +173,9 @@ module.exports = function createProjects(eng, agents, { file, tools }) {
     current = null;
     if (mine.sessionId) agents.close(mine.sessionId);
     if (mine.stopped) halt(t, mine.stopped);
-    else if (error) { t.state = "failed"; t.note = error; }
-    // Something was added while the model was writing: back in line for it.
+    // Something was added while the model was writing: back in line for it, also when this answer failed.
     else if (t.messages[t.messages.length - 1] !== reply) enqueue(t);
+    else if (error) { t.state = "failed"; t.note = error; }
     else t.state = "answered";
     if (!mine.stopped) t.seen = false;
     // A project that was removed meanwhile is not shown again.
@@ -280,7 +280,6 @@ module.exports = function createProjects(eng, agents, { file, tools }) {
       for (const p of projects) for (const t of p.threads) if (t.state === "waiting") halt(t, "ArcFlare was closed before its turn");
       if (projects.length) save();
     },
-    reopen() { closed = false; },
   };
 
   function halted(c, why) {

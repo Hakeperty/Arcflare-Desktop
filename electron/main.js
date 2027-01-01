@@ -445,17 +445,18 @@ app.whenReady().then(() => {
   createWindow();
   updater.start();
   // macOS keeps the app running with no window; closing it stopped the update checks, so start them again.
-  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) { createWindow(); updater.start(); projects.reopen(); } });
+  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) { createWindow(); updater.start(); } });
 });
 
 app.on("window-all-closed", () => {
   updater.stop();
-  projects.shutdown();
-  // A new window has no way back to an agent session, so they end with the window.
-  agents.shutdown();
-  // macOS keeps the app running with no window: phone control, studio jobs and the
-  // model keep going, and a reopened window picks them up. Quit stops them.
+  // A new window has no way back to a session of the agent screen, so they end with the window.
+  agents.shutdown({ threads: false });
+  // macOS keeps the app running with no window: phone control, studio jobs, project
+  // threads and the model keep going, and a reopened window picks them up. Quit stops them.
   if (process.platform === "darwin") return;
+  projects.shutdown();
+  agents.shutdown();
   remote.shutdown();
   // llama-server is started detached so the CLI can share it; the app stops it
   // on quit unless the person chose to keep it (Settings).

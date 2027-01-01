@@ -96,6 +96,28 @@ test("what is added while the model writes is answered next, after the thread in
   assert.deepEqual(get(ps, a.id).messages.map((m) => m.role), ["user", "model", "user", "user", "model"]);
 });
 
+test("what was added during an answer that fails is still answered", async () => {
+  const ps = make();
+  const p = ps.save(null, { name: "P", about: "", folder: null });
+  const go = hold();
+  script = () => [{ content: " " }]; // no answer at all
+  try {
+    const t = ps.post(p, "one");
+    await until(() => get(ps, t.id).messages.length === 2, "the first turn");
+    await until(() => open > 0, "the request");
+    ps.reply(p, t.id, "two");
+    script = null;
+    go();
+    await settled(ps, t.id);
+    assert.equal(get(ps, t.id).state, "answered");
+    assert.equal(asked.at(-1).at(-1).content, "one\n\ntwo");
+    script = () => [{ content: " " }];
+    const alone = ps.post(p, "three");
+    await settled(ps, alone.id);
+    assert.deepEqual([get(ps, alone.id).state, get(ps, alone.id).note], ["failed", "the model gave no answer"]);
+  } finally { script = null; go(); }
+});
+
 test("a stopped thread gives up its turn and can be run again; an earlier answer stays", async () => {
   const ps = make();
   const p = ps.save(null, { name: "P", about: "", folder: null });
@@ -180,6 +202,8 @@ test("in a folder the thread is the agent: it asks, the answer goes through, and
   try {
     const t = ps.post(p, "make a file");
     await until(() => get(ps, t.id).asks, "the question");
+    agents.shutdown({ threads: false }); // the window is closed on a Mac: the thread goes on
+    assert.ok(get(ps, t.id).asks);
     assert.equal(existsSync(join(folder, "a.txt")), false, "nothing is written before the yes");
     assert.equal(agents.list().length, 0, "a thread's session is not one of the agent screen");
     const ask = get(ps, t.id).messages.at(-1).items.find((i) => i.approval).approval;

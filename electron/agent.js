@@ -452,6 +452,7 @@ module.exports = function createAgents(eng) {
     /** The sessions of the agent screen. */
     list: () => [...sessions.values()].filter((s) => !s.own).map((s) => ({ sessionId: s.id, folder: s.folder, busy: running === s.id })),
     send, stop, answer, setAuto, clear, close: dispose,
-    shutdown: () => { for (const k of [...sessions.keys()]) dispose(k); },
+    /** `threads` false: only the sessions of the agent screen. */
+    shutdown: ({ threads = true } = {}) => { for (const s of [...sessions.values()]) if (threads || !s.own) dispose(s.id); },
   };
 };
