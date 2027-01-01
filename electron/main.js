@@ -136,7 +136,7 @@ function send(channel, payload) {
 }
 
 // Engine events → renderer.
-for (const ev of ["model:progress", "model:loaded", "model:unloaded", "chat:delta", "job:update", "rc:status", "rc:turn", "agent:item", "agent:delta", "agent:status"]) {
+for (const ev of ["model:progress", "model:loaded", "model:unloaded", "chat:delta", "job:update", "rc:status", "rc:turn", "agent:item", "agent:delta", "agent:status", "project:thread"]) {
   eng.bus.on(ev, (p) => {
     if (ev === "job:update" && p.state === "done" && p.result && p.result.file) grant(p.result.file);
     send(ev, p);
@@ -222,9 +222,13 @@ function rememberFolder(dir, file = RECENT) {
   try { fs.mkdirSync(serve.HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify(list, null, 2)); } catch { /* not fatal */ }
 }
 handle("agent:recent", () => recentFolders().filter((f) => fs.existsSync(f)));
-handle("agent:open", (folder, opts) => {
+function agentFolder(folder) {
   const dir = path.resolve(String(folder || ""));
   if (!granted.has(dir) && !recentFolders().includes(dir)) throw new Error("pick the folder with the folder button");
+  return dir;
+}
+handle("agent:open", (folder, opts) => {
+  const dir = agentFolder(folder);
   const r = agents.open(dir, opts || {});
   rememberFolder(dir);
   return r;
@@ -248,6 +252,25 @@ handle("agent:answer", (id, approvalId, allow, always) => agents.answer(id, appr
 handle("agent:auto", (id, on) => agents.setAuto(id, on));
 handle("agent:clear", (id) => agents.clear(id));
 handle("agent:close", (id) => agents.close(id));
+
+// Projects: a main chat whose messages become threads that take turns (see projects.js).
+const projects = require("./projects")(eng, agents, { file: path.join(serve.HOME, "desktop-projects.json"), tools: () => agentTools(serve.loadConfig()) });
+handle("projects:list", () => projects.list());
+handle("projects:save", (id, p = {}) => {
+  // A folder the project has already was picked for it earlier.
+  const had = id && projects.list().projects.some((x) => x.id === id && x.folder === p.folder);
+  return projects.save(id, { ...p, folder: p.folder ? (had ? p.folder : agentFolder(p.folder)) : null });
+});
+handle("projects:remove", (id) => projects.remove(id));
+handle("projects:post", (id, text) => projects.post(id, text));
+handle("projects:reply", (id, thread, text) => projects.reply(id, thread, text));
+handle("projects:mark", (id, thread, message, mark) => projects.mark(id, thread, message, mark));
+handle("projects:seen", (id, thread) => projects.seen(id, thread));
+handle("projects:done", (id, thread, on) => projects.done(id, thread, on));
+handle("projects:stop", (id, thread) => projects.stop(id, thread));
+handle("projects:again", (id, thread) => projects.again(id, thread));
+handle("projects:answer", (id, thread, approval, decision) => projects.answer(id, thread, approval, decision));
+
 handle("edit:plan", (req) => eng.planEdit(req));
 
 handle("gen:status", () => eng.genStatus());
@@ -427,11 +450,13 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   updater.stop();
-  // A new window has no way back to an agent session, so they end with the window.
-  agents.shutdown();
-  // macOS keeps the app running with no window: phone control, studio jobs and the
-  // model keep going, and a reopened window picks them up. Quit stops them.
+  // A new window has no way back to a session of the agent screen, so they end with the window.
+  agents.shutdown({ threads: false });
+  // macOS keeps the app running with no window: phone control, studio jobs, project
+  // threads and the model keep going, and a reopened window picks them up. Quit stops them.
   if (process.platform === "darwin") return;
+  projects.shutdown();
+  agents.shutdown();
   remote.shutdown();
   // llama-server is started detached so the CLI can share it; the app stops it
   // on quit unless the person chose to keep it (Settings).
@@ -440,6 +465,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  projects.shutdown();
   remote.shutdown();
   agents.shutdown();
   eng.shutdown({ stopServer: serve.loadConfig().stopServerOnQuit !== false });

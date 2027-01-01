@@ -6,7 +6,8 @@
 // the main process (so leaving the screen loses nothing), approvals answered
 // by buttons, and a stop button.
 //
-// One session per folder. Only one turn runs at a time across sessions — they
+// One session per folder, and one for each project thread that has its turn
+// (projects.js). Only one turn runs at a time across sessions — they
 // share one model on one GPU anyway.
 
 const fs = require("fs");
@@ -254,7 +255,7 @@ module.exports = function createAgents(eng) {
     if (s.reg) s.reg.stopAll();
     s.reg = reg;
 
-    const previous = s.agent ? s.agent.messages.slice(1) : [];
+    const previous = s.agent ? s.agent.messages.slice(1) : s.history;
     s.agent = new Agent({
       port: m.port, model: m.servedId, cwd: s.folder,
       mcp: reg.all().length ? reg : null,
@@ -277,7 +278,7 @@ module.exports = function createAgents(eng) {
   async function open(folder, opts = {}) {
     const dir = path.resolve(String(folder || ""));
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error("pick a folder");
-    const existing = [...sessions.values()].find((s) => s.folder === dir);
+    const existing = opts.own ? null : [...sessions.values()].find((s) => s.folder === dir && !s.own);
     const same = (k) => opts[k] === undefined || opts[k] === existing[k];
     if (existing && same("machine") && same("desktop") && same("web")) return publicSession(existing);
     if (existing) dispose(existing.id);
@@ -286,7 +287,9 @@ module.exports = function createAgents(eng) {
       // Desktop control follows the machine tools unless it has its own answer; the web is on unless turned off.
       desktop: typeof opts.desktop === "boolean" ? opts.desktop : opts.machine !== false,
       web: opts.web !== false,
-      auto: false, allowKinds: new Set(),
+      // A project thread: its session is its own, goes on from what was said, and remembers what was allowed in it.
+      own: !!opts.own, history: opts.history || [],
+      auto: false, allowKinds: opts.allowKinds || new Set(),
       agent: null, reg: null, items: [], pending: new Map(), notes: [], stopping: false,
       stats: null, modelKey: null, modelName: null,
     };
@@ -304,7 +307,7 @@ module.exports = function createAgents(eng) {
     const s = get(sessionId);
     const body = String(text || "").trim();
     if (!body) throw new Error("empty message");
-    if (running) throw new Error(running === s.id ? "a turn is already running" : "another folder's agent is working — wait or stop it");
+    if (running) throw new Error(running === s.id ? "a turn is already running" : "another folder's agent or a project thread is working — wait or stop it");
     running = s.id;
     s.stopping = false;
     upsert(s, { id: id(), kind: "user", text: body });
@@ -429,7 +432,7 @@ module.exports = function createAgents(eng) {
     const s = get(sessionId);
     if (running === s.id) throw new Error("stop the turn first");
     if (s.reg) s.reg.stopAll();
-    s.reg = null; s.agent = null; s.items = []; s.stats = null; s.allowKinds = new Set(); s.modelKey = null;
+    s.reg = null; s.agent = null; s.items = []; s.stats = null; s.allowKinds = new Set(); s.modelKey = null; s.history = [];
     pushStatus(s);
     return publicSession(s);
   }
@@ -445,8 +448,11 @@ module.exports = function createAgents(eng) {
   return {
     open,
     state: (sessionId) => publicSession(get(sessionId)),
-    list: () => [...sessions.values()].map((s) => ({ sessionId: s.id, folder: s.folder, busy: running === s.id })),
+    busy: () => running !== null,
+    /** The sessions of the agent screen. */
+    list: () => [...sessions.values()].filter((s) => !s.own).map((s) => ({ sessionId: s.id, folder: s.folder, busy: running === s.id })),
     send, stop, answer, setAuto, clear, close: dispose,
-    shutdown: () => { for (const k of [...sessions.keys()]) dispose(k); },
+    /** `threads` false: only the sessions of the agent screen. */
+    shutdown: ({ threads = true } = {}) => { for (const s of [...sessions.values()]) if (threads || !s.own) dispose(s.id); },
   };
 };

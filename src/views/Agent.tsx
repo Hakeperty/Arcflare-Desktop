@@ -380,7 +380,7 @@ function ApprovalPanel({ a, onAnswer }: { a: AgentApproval; onAnswer: Answer }) 
   );
 }
 
-function ItemView({ it, live, onAnswer }: { it: AgentItem; live: boolean; onAnswer: Answer }) {
+export function ItemView({ it, live, onAnswer }: { it: AgentItem; live: boolean; onAnswer: Answer }) {
   const [open, setOpen] = useState(false);
   switch (it.kind) {
     case "user":

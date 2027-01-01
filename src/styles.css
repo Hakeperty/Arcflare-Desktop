@@ -451,3 +451,23 @@ input[type="color"]::-webkit-color-swatch { border: none; }
 .game-errors span { visibility: hidden; }
 .game-errors em { margin-left: 24px; font-style: normal; font-size: 12px; color: var(--danger); }
 @media (max-width: 1100px) { .game { grid-template-columns: 210px minmax(0, 1fr) 200px; } }
+
+/* ---------------------------------------------------------- projects ---- */
+.proj-side { width: 200px; flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+.proj-main, .proj-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.proj-thread { flex: 1.2; border-left: 1px solid var(--border-strong); }
+.proj-head { padding: 10px 16px; border-bottom: 1px solid var(--border); gap: 8px; min-height: 48px; }
+.proj-hold { padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--accent-soft); font-size: 13px; }
+.proj-feed { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.proj-feed > * { flex: none; }
+.proj-card { width: 100%; max-width: 760px; margin: 0 auto; }
+.proj-card.on { border-color: var(--accent); }
+.proj-card.is-done { opacity: .65; }
+.proj-ask { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.proj-said { align-self: flex-end; max-width: 85%; background: var(--surface-2); border: 1px solid var(--border); padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.proj-write { border-top: 1px solid var(--border); padding: 12px 16px; }
+.mark { all: unset; box-sizing: border-box; cursor: pointer; padding: 2px 8px; border: 1px solid var(--border); font: 11px var(--mono); color: var(--muted-2); }
+.mark:hover, .mark:focus-visible { border-color: var(--accent); color: var(--fg); }
+.mark.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* No room for both beside each other: the open thread covers the main chat until it is closed. */
+@media (max-width: 1240px) { .proj-main.beside { display: none; } }
