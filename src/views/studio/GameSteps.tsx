@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, on, uid, type LoadedModel } from "../../lib/api";
 import { isBlank, TILE, type Art } from "../../lib/game";
-import { byItself, drawSteps, makeStep, MOST, nextStep, planned, titleOf, underOf, type Canvas, type Drawn, type Step } from "../../lib/steps";
+import { byItself, drawSteps, makeStep, nextStep, planned, stuck, titleOf, underOf, type Canvas, type Drawn, type Step } from "../../lib/steps";
 import { createBatcher } from "../../lib/stream";
 import { Field } from "../../ui/kit";
 import { drawLevel, drawRows, tilePictures } from "./GamePaint";
@@ -52,10 +52,10 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
   const next = nextStep(canvas, shown), open = at > 0 ? steps[at - 1] : null;
   const running = live !== null;
 
-  async function ask(messages: Parameters<typeof api.chat>[1]["messages"], step: string): Promise<string> {
+  async function ask(messages: Parameters<typeof api.chat>[1]["messages"], most: number, step: string): Promise<string> {
     const request = `draw-${uid()}`;
     let text = "", full = false;
-    const batch = createBatcher((b) => { text += b.content; setLive({ id: step, text }); if (!full && text.split("\n").length > MOST * 1.5) { full = true; api.stopChat(request); } });
+    const batch = createBatcher((b) => { text += b.content; setLive({ id: step, text }); if (!full && stuck(text, most)) { full = true; api.stopChat(request); } });
     const off = on("chat:delta", (d) => { if (d.requestId === request && d.kind === "content") batch.push("content", d.text); });
     chat.current = request;
     setLive({ id: step, text: "" });
@@ -73,7 +73,7 @@ export function GameSteps({ folder, loaded, levels, id, kind, name, w, h, rows, 
       do {
         const which = nextStep(canvas, done);
         setLive({ id: which, text: "" });
-        const { step, problem } = await makeStep((m) => { if (stopped.current) throw new Error("stopped"); return ask(m, which); }, canvas, art, done, which, subject, done.length === from ? wishFor : "");
+        const { step, problem } = await makeStep((m, most) => { if (stopped.current) throw new Error("stopped"); return ask(m, most, which); }, canvas, art, done, which, subject, done.length === from ? wishFor : "");
         if (stopped.current) break;
         done = [...done, step];
         setSteps(done); setAt(done.length);
