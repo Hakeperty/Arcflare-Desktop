@@ -4,7 +4,7 @@
 
 export type PortType = "text" | "image" | "mesh" | "audio" | "any";
 
-export type NodeKind = "prompt" | "rewrite" | "image" | "loadImage" | "to3d" | "tts" | "circuit" | "preview";
+export type NodeKind = "prompt" | "rewrite" | "image" | "loadImage" | "to3d" | "tts" | "board" | "circuit" | "preview";
 
 export type FlowNode = {
   id: string;
@@ -37,6 +37,7 @@ export const PORTS: Record<NodeKind, { inputs: PortSpec[]; outputs: PortSpec[] }
   loadImage: { inputs: [], outputs: [{ name: "image", type: "image" }] },
   to3d: { inputs: [{ name: "image", type: "image" }], outputs: [{ name: "mesh", type: "mesh" }] },
   tts: { inputs: [{ name: "text", type: "text" }], outputs: [{ name: "audio", type: "audio" }] },
+  board: { inputs: [{ name: "idea", type: "text" }], outputs: [{ name: "report", type: "text" }] },
   circuit: { inputs: [{ name: "design", type: "text" }], outputs: [{ name: "report", type: "text" }] },
   preview: { inputs: [{ name: "in", type: "any" }], outputs: [] },
 };
@@ -169,8 +170,11 @@ export function serializeGraph(g: Graph): string {
 
 // -------------------------------------------------------------- templates ----
 
+/** The nodes that need ArcLab: only offered when its folder is chosen. */
+export const NEEDS_ARCLAB: NodeKind[] = ["board", "circuit"];
+
 /** What a chat model needs to know to write a board that ArcLab can read. */
-const BOARD_GUIDE = `Design the circuit board that the user asks for in tscircuit (TSX). Reply with the whole design in one code block and nothing else.
+export const BOARD_GUIDE = `Design the circuit board that the user asks for in tscircuit (TSX). Reply with the whole design in one code block and nothing else.
 Every pin is connected to a named net. Net names have only letters, digits and _. Do not import anything and do not give positions.
 Say which net is fed from outside, with its voltage and current, in a comment that starts with "// arclab: supply". The ground net is GND.
 A chip is <chip name="U1" manufacturerPartNumber="NE555P" footprint="dip8" pinLabels={{ pin1: "GND" }} connections={{ GND: "net.GND" }} />, with all of its pins.
@@ -186,8 +190,7 @@ export default () => (
   </board>
 )`;
 
-/** `arclab`: only offered when the folder of ArcLab is chosen. */
-type T = { name: string; arclab?: true; build: (id: () => string) => Graph };
+type T = { name: string; /** Only offered with ArcLab. */ arclab?: true; build: (id: () => string) => Graph };
 
 function chain(id: () => string, specs: { kind: NodeKind; data?: FlowNode["data"] }[]): Graph {
   const nodes: FlowNode[] = specs.map((s, i) => ({ id: id(), kind: s.kind, x: 40 + i * 300, y: 80 + (i % 2) * 40, data: s.data ?? {} }));
@@ -234,8 +237,7 @@ export const TEMPLATES: T[] = [
     arclab: true,
     build: (id) => chain(id, [
       { kind: "prompt", data: { text: "A power light: a header brings in 3.3 V, at most 100 mA, and a red LED is on with about 3 mA. 20 x 15 mm." } },
-      { kind: "rewrite", data: { instruction: BOARD_GUIDE, maxTokens: 4096 } },
-      { kind: "circuit" },
+      { kind: "board", data: { tries: 4, ask: false } },
       { kind: "preview" },
     ]),
   },

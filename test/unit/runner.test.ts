@@ -30,7 +30,7 @@ test("a running rewrite node exposes its chat id, and stopping that chat fails t
   const states: Record<string, Partial<NodeState>> = {};
   const done = runGraph(g, {
     loaded: { id: "m", name: "m" } as any,
-    stopped: () => false,
+    stopped: () => false, asks: () => false, ask: async () => null,
     setState: (id, s) => { states[id] = { ...states[id], ...s }; },
   }, new Map());
   for (let i = 0; i < 50 && !states.r?.chatId; i++) await new Promise((r) => setTimeout(r, 1));
@@ -74,7 +74,7 @@ test("stop pressed while a job is still being started cancels that job once it e
   const states: Record<string, Partial<NodeState>> = {};
   const done = runGraph(g, {
     loaded: null,
-    stopped: () => stopped,
+    stopped: () => stopped, asks: () => false, ask: async () => null,
     setState: (id, s) => { states[id] = { ...states[id], ...s }; },
   }, new Map());
   await new Promise((r) => setTimeout(r, 1));
@@ -86,24 +86,64 @@ test("stop pressed while a job is still being started cancels that job once it e
   assert.equal(states.i?.error, "cancelled");
 });
 
-test("the circuit node gives the design to ArcLab and passes its report on, and the design may be long", async () => {
-  let maxTokens: number | undefined, design = "";
+/** An app whose model gives these answers, and whose ArcLab finds "bad R1" in every design that says bad. */
+function boardApp(answers: string[]) {
+  const asked: string[] = [];
+  let report: unknown;
   (globalThis as any).window = {
     arc: {
       platform: "linux",
       on: () => () => {},
-      invoke: async (channel: string, arg: string, payload?: { maxTokens?: number }) => {
-        if (channel === "chat:send") { maxTokens = payload?.maxTokens; return { ok: true, value: { text: "<board/>" } }; }
-        if (channel === "arclab:check") { design = arg; return { ok: true, value: { id: "j", state: "running", stage: "" } }; }
-        if (channel === "jobs:list") return { ok: true, value: [{ id: "j", state: "done", result: { file: "/b.tsx", report: "No errors found." } }] };
+      invoke: async (channel: string, arg: string, payload?: { messages: { content: string }[] }) => {
+        if (channel === "chat:send") { asked.push(payload!.messages[1].content); return { ok: true, value: { text: answers[asked.length - 1] } }; }
+        if (channel === "arclab:check") {
+          const result = /bad/.test(arg) ? "errors" : /odd/.test(arg) ? "unchecked" : "passed";
+          report = { design: arg, result, said: { errors: "bad R1", unchecked: "cannot check", passed: "" }[result], report: `report: ${result}` };
+          return { ok: true, value: { id: "j", state: "running", stage: "" } };
+        }
+        if (channel === "jobs:list") return { ok: true, value: [{ id: "j", state: "done", result: report }] };
         throw new Error(`unexpected ${channel}`);
       },
     },
   };
+  return asked;
+}
+async function runBoard(data: Record<string, number | boolean>, ask: (string | null)[] = []) {
   let n = 0;
   const g = TEMPLATES.find((t) => /circuit/.test(t.name))!.build(() => `n${n++}`);
-  const out = await runGraph(g, { loaded: { id: "m", name: "m" } as any, stopped: () => false, setState: () => {} }, new Map());
-  assert.equal(design, "<board/>");
-  assert.equal(maxTokens, 4096);
-  assert.deepEqual(out.get(g.nodes[3].id), { type: "text", value: "No errors found." });
+  const board = g.nodes.find((x) => x.kind === "board")!;
+  Object.assign(board.data, data);
+  const state: Partial<NodeState> = {};
+  const out = await runGraph(g, {
+    loaded: { id: "m", name: "m" } as any, stopped: () => false,
+    asks: () => data.ask === true, ask: async () => ask.shift() ?? null,
+    setState: (id, s) => { if (id === board.id) Object.assign(state, s); },
+  }, new Map());
+  return { state, text: out.get(board.id)?.value };
+}
+
+test("a board is fixed with what the checker said until it passes, also when it could not be checked", async () => {
+  const asked = boardApp(["bad one", "odd two", "good", "never asked"]);
+  const { state, text } = await runBoard({ tries: 5 });
+  assert.equal(asked.length, 3);
+  assert.match(asked[1], /power light[\s\S]*bad one[\s\S]*The checker says:\nbad R1/);
+  assert.match(asked[2], /odd two[\s\S]*cannot check/);
+  assert.deepEqual(state.rounds?.map((r) => r.result), ["errors", "unchecked", "passed"]);
+  assert.equal(text, "3 designs made.\n\nreport: passed");
+});
+
+test("a board that never passes ends at the limit and says so", async () => {
+  const asked = boardApp(["bad", "bad", "bad"]);
+  const { text } = await runBoard({ tries: 2 });
+  assert.equal(asked.length, 2);
+  assert.match(text!, /^2 designs made\. The last one did not pass, and there are no tries left\.\n\nreport: errors/);
+});
+
+test("with a look after each check the person's wishes go along, in every later round, and the person ends it", async () => {
+  const asked = boardApp(["good", "bad", "bad again"]);
+  const { text } = await runBoard({ tries: 9, ask: true }, ["make it blue", " ", null]);
+  assert.equal(asked.length, 3);
+  assert.match(asked[1], /The user also says:\nmake it blue/);
+  assert.match(asked[2], /make it blue[\s\S]*bad R1/);
+  assert.match(text!, /^3 designs made\. You stopped at the last one, which did not pass\./);
 });

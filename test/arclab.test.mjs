@@ -42,15 +42,18 @@ test("what is missing for the check is said", () => {
 
 test("a design is saved and given to ArcLab, and its findings come back with the verdict", linux, async () => {
   const good = await check("import sys\nassert open(sys.argv[1]).read() == '<board/>\\n'\nprint('ok')");
-  assert.match(good.report, /^No errors found\./);
+  assert.match(good.report, /^ArcLab found no errors in the circuit\. Not checked: whether/);
   assert.doesNotMatch(good.report, /\bok\b/);
   assert.equal(readFileSync(good.file, "utf8"), "<board/>\n");
   const bad = await check("import sys\nprint('R1 is too small')\nsys.exit(1)");
+  assert.deepEqual([good.result, good.said, bad.result, bad.said, bad.design], ["passed", "", "errors", "R1 is too small", "<board/>\n"]);
   assert.match(bad.report, /^ArcLab found errors:\n\nR1 is too small/);
 });
 
 test("a check that did not happen is never shown as a result", linux, async () => {
-  await assert.rejects(check("import sys\nprint('cannot check: no part X')\nsys.exit(2)"), /cannot check: no part X/);
+  const no = await check("import sys\nprint('cannot check: no part X')\nsys.exit(2)");
+  assert.equal(no.result, "unchecked");
+  assert.match(no.report, /^ArcLab could not check this design:\n\ncannot check: no part X/);
   await assert.rejects(check("raise SystemError('broken')"), (e) => /without an answer: .*broken/.test(e.message) && /broken/.test(e.stderr)); // Python ends with 1 here too
   await assert.rejects(check("print('ok')", " \n"), /no design/);
 });
