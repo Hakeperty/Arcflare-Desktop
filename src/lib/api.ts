@@ -348,6 +348,52 @@ export const sessions = {
   read: (source: SessionSource, id: string) => call<SessionTranscript>("sessions:read", source, id),
 };
 
+/** What a person can put on an answer. The model reads the first two with their next message. */
+export const MARKS = ["good", "not right", "come back to this"] as const;
+export type Mark = (typeof MARKS)[number];
+
+export type ThreadMessage = {
+  id: string; role: "user" | "model"; text: string; at: number;
+  /** Answers only. */
+  marks?: Mark[]; tokPerSec?: number | null; dropped?: number;
+  /** Stopped or failed on the way. */
+  cut?: boolean;
+  /** What the agent did for this answer, in a project with a folder. */
+  items?: AgentItem[];
+};
+
+export type Thread = {
+  id: string; state: "waiting" | "working" | "answered" | "stopped" | "failed";
+  /** When it got in line: the lowest goes first. */
+  queued: number;
+  /** Why it stopped or failed. */
+  note: string | null;
+  seen: boolean; done: boolean;
+  /** The agent waits for a yes or no. */
+  asks: boolean;
+  messages: ThreadMessage[];
+};
+
+export type Project = { id: string; name: string; about: string; folder: string | null; created: number; threads: Thread[] };
+/** `hold`: why no thread gets its turn now, or null. */
+export type ProjectList = { hold: string | null; projects: Project[] };
+export type ProjectThreadEvent = { projectId: string; hold: string | null; thread: Thread };
+
+export const projects = {
+  list: () => call<ProjectList>("projects:list"),
+  /** Makes a project (id null) or changes one. Returns its id. */
+  save: (id: string | null, p: { name: string; about: string; folder: string | null }) => call<string>("projects:save", id, p),
+  remove: (id: string) => call<void>("projects:remove", id),
+  post: (id: string, text: string) => call<Thread>("projects:post", id, text),
+  reply: (id: string, thread: string, text: string) => call<Thread>("projects:reply", id, thread, text),
+  mark: (id: string, thread: string, message: string, mark: Mark) => call<void>("projects:mark", id, thread, message, mark),
+  seen: (id: string, thread: string) => call<void>("projects:seen", id, thread),
+  done: (id: string, thread: string, on: boolean) => call<void>("projects:done", id, thread, on),
+  stop: (id: string, thread: string) => call<void>("projects:stop", id, thread),
+  again: (id: string, thread: string) => call<void>("projects:again", id, thread),
+  answer: (id: string, thread: string, approvalId: string, d: AgentDecision) => call<boolean>("projects:answer", id, thread, approvalId, d),
+};
+
 export type GameFolder = { folder: string; files: Record<string, string> };
 export type GameProblem = { file: string | null; line: number; column: number; code: string; text: string; hint: string; example: string };
 export type GameCheck = { proven: boolean; problems: GameProblem[] };

@@ -10,6 +10,8 @@ const CHANNELS = new Set([
   "chat:send", "chat:stop", "edit:plan",
   "rc:start", "rc:stop", "rc:status", "rc:say", "rc:clear",
   "agent:open", "agent:recent", "agent:state", "agent:list", "agent:send", "agent:stop", "agent:answer", "agent:auto", "agent:clear", "agent:close",
+  "projects:list", "projects:save", "projects:remove", "projects:post", "projects:reply", "projects:mark", "projects:seen", "projects:done",
+  "projects:stop", "projects:again", "projects:answer",
   "sessions:list", "sessions:read",
   "update:status", "update:check", "update:install",
   "gen:status", "gen:setup", "gen:3d", "gen:tts", "gen:video",
@@ -25,7 +27,7 @@ const CHANNELS = new Set([
   "files:pick", "files:saveAs", "files:writeBytes", "files:reveal", "files:openStudio", "files:list",
   "open:external",
 ]);
-const EVENTS = new Set(["model:progress", "model:loaded", "model:unloaded", "chat:delta", "job:update", "rc:status", "rc:turn", "update:status", "agent:item", "agent:delta", "agent:status"]);
+const EVENTS = new Set(["model:progress", "model:loaded", "model:unloaded", "chat:delta", "job:update", "rc:status", "rc:turn", "update:status", "agent:item", "agent:delta", "agent:status", "project:thread"]);
 
 contextBridge.exposeInMainWorld("arc", {
   platform: process.platform,

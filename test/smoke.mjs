@@ -165,7 +165,7 @@ async function connect() {
 
 // --------------------------------------------------------------- views ----
 
-const VIEWS = ["home", "chat", "agent", "studio", "models", "harnesses", "jobs", "settings"];
+const VIEWS = ["home", "chat", "projects", "agent", "studio", "models", "harnesses", "jobs", "settings"];
 const STUDIO_TABS = ["image", "3d model", "speech", "video", "flow", "game"];
 const results = [];
 
@@ -272,6 +272,21 @@ try {
   await evaluate(`(() => { const e = document.querySelector('main input[type="search"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, "vasa"); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await sleep(300);
   await chatCheck("search finds text inside a chat", `!!document.querySelector('main [aria-label="Delete Boats"]') && !document.querySelector('main [aria-label="Delete Bread"]')`);
+  // A project is made and a message posted; with no model its thread waits and says why.
+  await clickNav("projects");
+  const fill = (label, text) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(label)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await press("make a project");
+  await fill("main form input", "Boat");
+  await press("make it");
+  await until(`!!document.querySelector('main [aria-label="Post in Boat"]')`, "the new project");
+  await fill('main [aria-label="Post in Boat"]', "Name the boat");
+  await press("post");
+  await until(`/No model is loaded/.test(document.querySelector(".proj-hold")?.textContent)`, "the reason that the thread waits");
+  await evaluate(`document.querySelector(".proj-card").click(), true`);
+  await sleep(200);
+  await press("stop");
+  await until(`/stopped/.test(document.querySelector(".proj-thread .chip")?.textContent)`, "the thread to stop");
+  results.push({ name: "projects › make one, post, and stop a waiting thread", ok: true, errs: [] });
   // The engine's own image model is one of the Image tab's choices, with its set-up button and sign-in note.
   await clickNav("studio");
   await checkStudioTab("image");

@@ -4,6 +4,8 @@ import { useJobs } from "./ui/kit";
 import { tickets } from "./lib/order";
 import { Home } from "./views/Home";
 import { Chat } from "./views/Chat";
+import { Projects } from "./views/Projects";
+import { useProjects, wanting } from "./lib/projects";
 import { Agent } from "./views/Agent";
 import { Studio } from "./views/Studio";
 import { Models } from "./views/Models";
@@ -16,11 +18,12 @@ import { UpdatePill, useUpdates } from "./ui/Update";
 import { Welcome } from "./ui/Welcome";
 import { setup } from "./lib/setup";
 
-export type View = "home" | "chat" | "agent" | "studio" | "models" | "store" | "harnesses" | "jobs" | "settings";
+export type View = "home" | "chat" | "projects" | "agent" | "studio" | "models" | "store" | "harnesses" | "jobs" | "settings";
 
 const NAV: { id: View; label: string; key: string; group?: string }[] = [
   { id: "home", label: "home", key: "1" },
   { id: "chat", label: "chat", key: "2" },
+  { id: "projects", label: "projects", key: "0" }, // 1 to 9 were taken, and people know them
   { id: "agent", label: "agent", key: "3" },
   { id: "studio", label: "studio", key: "4" },
   { id: "models", label: "models", key: "5", group: "machine" },
@@ -36,6 +39,8 @@ export function App() {
   const [loaded, setLoaded] = useState<LoadedModel | null>(null);
   const [progress, setProgress] = useState<ModelProgress | null>(null);
   const jobs = useJobs();
+  const projects = useProjects();
+  const wants = wanting(projects.projects);
   const remote = useRemote();
   const update = useUpdates();
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -78,7 +83,7 @@ export function App() {
     return () => offs.forEach((f) => f());
   }, [refreshInfo])
 
-  // Ctrl/Cmd + 1..9 switch views, like tabs in a browser.
+  // Ctrl/Cmd + 0..9 switch views, like tabs in a browser.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -121,7 +126,8 @@ export function App() {
               <button className={`nav${view === n.id ? " on" : ""}`} onClick={() => setView(n.id)}>
                 <span className="dim">/</span>{n.label}
                 {n.id === "jobs" && running.length > 0 && <span className="chip warn" style={{ marginLeft: "auto" }}>{running.length}</span>}
-                {!(n.id === "jobs" && running.length > 0) && <span className="k">{mac ? "⌘" : "^"}{n.key}</span>}
+                {n.id === "projects" && wants > 0 && <span className="chip warn" style={{ marginLeft: "auto" }} title="Threads with a question or something new">{wants}</span>}
+                {!(n.id === "jobs" && running.length > 0) && !(n.id === "projects" && wants > 0) && <span className="k">{mac ? "⌘" : "^"}{n.key}</span>}
               </button>
             </div>
           ))}
@@ -139,6 +145,7 @@ export function App() {
           <div style={{ display: view === "chat" ? "contents" : "none" }}>
             <Chat active={view === "chat"} loaded={loaded} progress={progress} go={setView} remote={remote} phoneChat={phoneChat} openPhone={() => setPhoneOpen(true)} info={info} openSetup={() => setWelcome(true)} />
           </div>
+          {view === "projects" && <Projects data={projects} loaded={loaded} go={setView} />}
           {view === "agent" && <Agent loaded={loaded} go={setView} />}
           {view === "studio" && <Studio loaded={loaded} />}
           {view === "models" && <Models loaded={loaded} progress={progress} go={setView} freeGb={info?.gpu.freeGb ?? null} />}
