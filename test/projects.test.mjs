@@ -111,6 +111,7 @@ test("what was added during an answer that fails is still answered", async () =>
     await settled(ps, t.id);
     assert.equal(get(ps, t.id).state, "answered");
     assert.equal(asked.at(-1).at(-1).content, "one\n\ntwo");
+    assert.equal(get(ps, t.id).messages[1].note, "the model gave no answer", "the failed one says why");
     script = () => [{ content: " " }];
     const alone = ps.post(p, "three");
     await settled(ps, alone.id);

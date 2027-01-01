@@ -174,7 +174,7 @@ module.exports = function createProjects(eng, agents, { file, tools }) {
     if (mine.sessionId) agents.close(mine.sessionId);
     if (mine.stopped) halt(t, mine.stopped);
     // Something was added while the model was writing: back in line for it, also when this answer failed.
-    else if (t.messages[t.messages.length - 1] !== reply) enqueue(t);
+    else if (t.messages[t.messages.length - 1] !== reply) { if (error) reply.note = error; enqueue(t); }
     else if (error) { t.state = "failed"; t.note = error; }
     else t.state = "answered";
     if (!mine.stopped) t.seen = false;

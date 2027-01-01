@@ -176,6 +176,7 @@ function Answer({ m, live, project, t, run }: { m: ThreadMessage; live: boolean;
       {/* The agent's words are among its steps while it works. */}
       {m.text && !(steps && items.length) && <div className={live ? "md-live" : undefined}><Markdown text={m.text} /></div>}
       {live && !m.text && items.length === 0 && <span className="led busy" role="img" aria-label="The model is thinking" />}
+      {m.note && <div className="err">{m.note}</div>}
       {m.dropped ? <div className="muted" style={{ fontSize: 12 }}>The thread is longer than the model can read at once: its oldest messages were left out.</div> : null}
       {!live && m.text && (
         <div className="row wrap" style={{ gap: 6 }}>

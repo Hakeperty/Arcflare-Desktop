@@ -358,6 +358,8 @@ export type ThreadMessage = {
   marks?: Mark[]; tokPerSec?: number | null; dropped?: number;
   /** Stopped or failed on the way. */
   cut?: boolean;
+  /** Why it failed, when the thread has gone on since. */
+  note?: string;
   /** What the agent did for this answer, in a project with a folder. */
   items?: AgentItem[];
 };
