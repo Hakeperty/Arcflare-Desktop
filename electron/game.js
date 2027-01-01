@@ -166,4 +166,4 @@ async function play(compiler, folder, level, signal, onStage = () => {}) {
   return { proven: true, problems: [] };
 }
 
-module.exports = { goodName, placeOf, readGame, writeGame, makeGame, findCompiler, noCompiler, check, play };
+module.exports = { goodName, placeOf, readGame, writeGame, makeGame, findCompiler, noCompiler, run, check, play };

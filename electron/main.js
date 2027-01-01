@@ -19,6 +19,7 @@ const agents = require("./agent")(eng);
 const savedSessions = require("./sessions");
 const { writeExport } = require("./files");
 const game = require("./game");
+const arclab = require("./arclab");
 const { applyPatch } = require("./settings");
 const updater = require("./updater")({
   send: (ch, p) => send(ch, p),
@@ -178,6 +179,7 @@ handle("settings:get", () => {
     comfyUrl: c.comfyUrl || "http://127.0.0.1:8188",
     genPython: c.genPython || "",
     arcproof: c.arcproof || "",
+    arclab: c.arclab || "",
     stopServerOnQuit: c.stopServerOnQuit !== false,
     desktopUpdates: c.desktopUpdates !== false,
     // The agent's three tool switches. The CLI reads and writes the same three
@@ -326,6 +328,15 @@ handle("game:check", (folder) => {
 handle("game:play", (folder, level) => {
   const dir = gameFolder(folder), arc = compiler();
   return eng.studioJob("game", `Play · ${path.basename(dir)}`, (o) => game.play(arc, dir, level, o.signal, (stage) => o.onEvent({ event: "stage", stage })), null);
+});
+
+// The flow's circuit check (see arclab.js).
+handle("arclab:check", (text) => {
+  const folder = arclab.findArcLab(serve.loadConfig());
+  return eng.studioJob("board", "Check circuit · ArcLab", (o) => {
+    o.onEvent({ event: "stage", stage: "checking the circuit" });
+    return arclab.check(folder, text, eng.stamp("board", "tsx"), o.signal);
+  }, null);
 });
 
 handle("jobs:list", () => eng.jobs());

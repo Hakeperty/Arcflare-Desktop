@@ -3,7 +3,7 @@
 
 import { api, uid, type Job, type LoadedModel } from "../lib/api";
 import { waitForJob } from "../lib/jobs";
-import { downstream, inputEdge, PORTS, topoSort, type FlowNode, type Graph, type PortType } from "./graph";
+import { BOARD_GUIDE, downstream, inputEdge, PORTS, topoSort, type FlowNode, type Graph, type PortType } from "./graph";
 
 /** What travels along an edge: text, or the path of a file the engine wrote. */
 export type Value = { type: PortType; value: string };
@@ -17,13 +17,23 @@ export type NodeState = {
   jobId?: string;
   /** The chat request of a running rewrite node, so stop can end it. */
   chatId?: string;
+  /** What a board node made so far, one for each design. */
+  rounds?: Round[];
+  /** A board node waits for the person: fix the last design, or stop there. */
+  asking?: boolean;
 };
+
+export type Round = { result: "passed" | "errors" | "unchecked"; said: string; design: string; report: string; file: string };
 
 export type RunHooks = {
   loaded: LoadedModel | null;
   setState: (id: string, s: Partial<NodeState>) => void;
   /** The stop button: true once the person asked to stop. */
   stopped: () => boolean;
+  /** Shows the last design to the person. Resolves with what the model should also do (may be empty), or null to stop there. */
+  ask: (id: string) => Promise<string | null>;
+  /** Whether a board node shows each design before it goes on. Read each time, so it can be switched while it runs. */
+  asks: (id: string) => boolean;
 };
 
 function num(v: unknown, d: number): number {
@@ -35,15 +45,75 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
-async function runJob(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Promise<string> {
+async function runJob(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Promise<Record<string, unknown>> {
   const job = await start;
   hooks.setState(node.id, { jobId: job.id, stage: job.stage });
   // Stop pressed while the job was being started saw no job id to cancel.
   if (hooks.stopped()) api.cancelJob(job.id).catch(() => {});
   const done = await waitForJob(job.id, (j) => hooks.setState(node.id, { progress: j.progress, stage: j.stage }));
-  const file = done.result && typeof done.result.file === "string" ? done.result.file : null;
-  if (!file) throw new Error("the job finished without a file");
+  if (!done.result) throw new Error("the job finished without a result");
+  return done.result;
+}
+
+async function runFile(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Promise<string> {
+  const { file } = await runJob(node, start, hooks);
+  if (typeof file !== "string" || !file) throw new Error("the job finished without a file");
   return file;
+}
+
+/** Ask the chat model. Thinking models can wrap the answer; what follows a closing think tag is kept. */
+async function askModel(node: FlowNode, hooks: RunHooks, system: string, user: string, maxTokens: number): Promise<string> {
+  if (!hooks.loaded) throw new Error("load a chat model first (Models, or the Chat tab)");
+  const chatId = `flow-${uid()}`;
+  hooks.setState(node.id, { chatId });
+  const r = await api.chat(chatId, {
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    temperature: 0.4,
+    maxTokens,
+    code: false, // never a program in ArcProof
+  });
+  const out = r.text.replace(/^[\s\S]*<\/think>/, "").trim();
+  if (!out) throw new Error("the chat model returned nothing");
+  return out;
+}
+
+const MAX_TRIES = 10;
+
+/** Design a board from an idea, check it, and let the model fix what is wrong, until it passes, the tries are used up or the person stops. */
+async function buildBoard(node: FlowNode, idea: string, hooks: RunHooks): Promise<string> {
+  const tries = Math.min(MAX_TRIES, Math.max(1, Math.round(num(node.data.tries, 4))));
+  const rounds: Round[] = [], wishes: string[] = [];
+  let end = "";
+  for (let n = 1; ; n++) {
+    const last = rounds[rounds.length - 1];
+    if (hooks.stopped()) throw new Error("stopped");
+    hooks.setState(node.id, { stage: `design ${n} of at most ${tries}: the model is ${last ? "changing it" : "designing"}` });
+    const answer = await askModel(node, hooks, BOARD_GUIDE, !last ? idea : [
+      idea,
+      ...wishes.map((w) => `The user also says:\n${w}`),
+      `Your design so far:\n\`\`\`tsx\n${last.design}\`\`\``,
+      ...(last.said ? [`The checker says:\n${last.said}`] : []),
+      "Write the whole design again with this put right.",
+    ].join("\n\n"), 4096);
+    if (hooks.stopped()) throw new Error("stopped");
+    const round = await runJob(node, api.checkCircuit(answer), hooks) as unknown as Round;
+    rounds.push(round);
+    hooks.setState(node.id, { rounds: [...rounds] });
+    const passed = round.result === "passed";
+    if (n >= tries) { if (!passed) end = " The last one did not pass, and there are no tries left."; break; }
+    if (hooks.asks(node.id)) {
+      hooks.setState(node.id, { asking: true, stage: "waiting for you" });
+      const wish = await hooks.ask(node.id);
+      hooks.setState(node.id, { asking: false });
+      if (hooks.stopped()) throw new Error("stopped");
+      if (wish === null) { if (!passed) end = " You stopped at the last one, which did not pass."; break; }
+      if (wish.trim()) wishes.push(wish.trim());
+    } else if (passed) break;
+  }
+  // An earlier one that passed is named, so it is not lost behind a later one that did not.
+  const good = end ? rounds.map((r) => r.result).lastIndexOf("passed") : -1;
+  if (good >= 0) end += ` Design ${good + 1} did pass: ${rounds[good].file}`;
+  return `${rounds.length} ${rounds.length === 1 ? "design" : "designs"} made.${end}\n\n${rounds[rounds.length - 1].report}`;
 }
 
 /** Run one node given its inputs. Throws with a message meant for the person. */
@@ -61,29 +131,13 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
       return { type: "text", value: text };
     }
     case "rewrite": {
-      if (!hooks.loaded) throw new Error("load a chat model first (Models, or the Chat tab)");
-      const text = input("text");
-      const chatId = `flow-${uid()}`;
-      hooks.setState(node.id, { chatId });
-      const r = await api.chat(chatId, {
-        messages: [
-          { role: "system", content: str(d.instruction) || "Rewrite the user's text." },
-          { role: "user", content: text },
-        ],
-        temperature: 0.4,
-        maxTokens: 600,
-        code: false, // rewritten text, never a program
-      });
-      // Thinking models can wrap the answer; keep what follows a closing think tag.
-      const out = r.text.replace(/^[\s\S]*<\/think>/, "").trim();
-      if (!out) throw new Error("the chat model returned nothing");
-      return { type: "text", value: out };
+      return { type: "text", value: await askModel(node, hooks, str(d.instruction) || "Rewrite the user's text.", input("text"), 600) };
     }
     case "image": {
       const model = str(d.model);
       if (!model) throw new Error("pick an image model in this node");
       const seed = num(d.seed, -1);
-      const file = await runJob(node, api.generateImage({
+      const file = await runFile(node, api.generateImage({
         backend: "sdcpp",
         model,
         prompt: input("prompt"),
@@ -104,7 +158,7 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
     case "to3d": {
       const model = str(d.model);
       if (!model) throw new Error("pick a 3D model in this node (only installed ones are listed)");
-      const file = await runJob(node, api.gen3d({
+      const file = await runFile(node, api.gen3d({
         model,
         image: input("image"),
         steps: num(d.steps, 30),
@@ -115,7 +169,7 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
     case "tts": {
       const model = str(d.model);
       if (!model) throw new Error("pick a speech model in this node (only installed ones are listed)");
-      const file = await runJob(node, api.tts({
+      const file = await runFile(node, api.tts({
         model,
         text: input("text"),
         voice: str(d.voice) || undefined,
@@ -123,6 +177,13 @@ async function runNode(node: FlowNode, inputs: Record<string, Value>, hooks: Run
         instruct: str(d.instruct) || undefined,
       }), hooks);
       return { type: "audio", value: file };
+    }
+    case "board":
+      return { type: "text", value: await buildBoard(node, input("idea"), hooks) };
+    case "circuit": {
+      const r = await runJob(node, api.checkCircuit(input("design")), hooks) as unknown as Round;
+      if (r.result === "unchecked") throw new Error(r.said);
+      return { type: "text", value: r.report };
     }
     case "preview": {
       const v = inputs.in;
@@ -145,7 +206,7 @@ export async function runGraph(g: Graph, hooks: RunHooks, cache: Map<string, Val
   const failed = new Set<string>();
 
   for (const id of todo) {
-    hooks.setState(id, { status: "idle", progress: null, error: undefined, stage: undefined });
+    hooks.setState(id, { status: "idle", progress: null, error: undefined, stage: undefined, output: undefined, rounds: undefined, asking: false });
   }
 
   for (const id of todo) {

@@ -6,10 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, fileUrl, uid, type GenModel, type ImageModels, type LoadedModel } from "../../lib/api";
 import { Progress } from "../../ui/kit";
 import {
-  PORTS, TEMPLATES, TYPE_COLOR, connect, downstream, parseGraph, portType, removeEdge, removeNode, serializeGraph,
+  NEEDS_ARCLAB, PORTS, TEMPLATES, TYPE_COLOR, connect, downstream, parseGraph, portType, removeEdge, removeNode, serializeGraph,
   type FlowNode, type Graph, type NodeKind,
 } from "../../flow/graph";
-import { runGraph, type NodeState, type Value } from "../../flow/runner";
+import { runGraph, type NodeState, type Round, type Value } from "../../flow/runner";
 import type { Handoff } from "../Studio";
 
 const STORE = "arcflare.flow";
@@ -17,7 +17,7 @@ const NODE_W = 240;
 
 const TITLES: Record<NodeKind, string> = {
   prompt: "prompt", rewrite: "rewrite with chat", image: "image", loadImage: "load image",
-  to3d: "image → 3d", tts: "text → speech", preview: "preview",
+  to3d: "image → 3d", tts: "text → speech", board: "build board", circuit: "check circuit", preview: "preview",
 };
 
 function initialGraph(): Graph {
@@ -42,10 +42,17 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
   const [msg, setMsg] = useState("");
   const [running, setRunning] = useState(false);
   const stopped = useRef(false);
+  const graphRef = useRef(graph); graphRef.current = graph;
+  // A board node that waits for an answer, by node id.
+  const answers = useRef(new Map<string, (wish: string | null) => void>());
+  const answer = (id: string, wish: string | null) => { answers.current.get(id)?.(wish); answers.current.delete(id); };
   const cache = useRef(new Map<string, Value>());
   const canvas = useRef<HTMLDivElement>(null);
   const [imgModels, setImgModels] = useState<ImageModels | null>(null);
   const [gen, setGen] = useState<GenModel[]>([]);
+  // Circuit boards are only offered to someone who chose ArcLab's folder in Settings.
+  const [arclab, setArclab] = useState(false);
+  useEffect(() => { if (active) api.settings().then((s) => setArclab(!!s.arclab)).catch(() => {}); }, [active]);
 
   useEffect(() => {
     api.imageModels().then(setImgModels).catch(() => {});
@@ -173,6 +180,8 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
       cache.current = await runGraph(graph, {
         loaded,
         stopped: () => stopped.current,
+        asks: (id) => graphRef.current.nodes.find((n) => n.id === id)?.data.ask === true,
+        ask: (id) => new Promise((resolve) => { answers.current.set(id, resolve); }),
         setState: (id, s) => setStates((m) => ({ ...m, [id]: { ...(m[id] || { status: "idle", progress: null }), ...s } })),
       }, cache.current, from);
     } catch (e) {
@@ -184,6 +193,7 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
 
   function stop() {
     stopped.current = true;
+    for (const id of [...answers.current.keys()]) answer(id, null);
     for (const s of Object.values(states)) {
       if (s.status !== "running") continue;
       if (s.jobId) api.cancelJob(s.jobId);
@@ -206,11 +216,11 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
       {/* palette */}
       <div style={{ borderRight: "1px solid var(--border)", padding: 10, overflowY: "auto" }} className="col">
         <div className="label"><span className="a">[ add ]</span> // nodes</div>
-        {(Object.keys(PORTS) as NodeKind[]).map((k) => (
+        {(Object.keys(PORTS) as NodeKind[]).filter((k) => arclab || !NEEDS_ARCLAB.includes(k)).map((k) => (
           <button key={k} className="btn sm" style={{ justifyContent: "flex-start" }} onClick={() => addNode(k)}>+ {TITLES[k]}</button>
         ))}
         <div className="label" style={{ marginTop: 10 }}>templates</div>
-        {TEMPLATES.map((t, i) => <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
+        {TEMPLATES.map((t, i) => (arclab || !t.arclab) && <button key={t.name} className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => loadTemplate(i)}>{t.name}</button>)}
         <div className="label" style={{ marginTop: 10 }}>file</div>
         <button className="btn ghost sm" style={{ justifyContent: "flex-start" }} onClick={() => {
           const blob = new Blob([serializeGraph(graph)], { type: "application/json" });
@@ -293,6 +303,7 @@ export function FlowTab({ handoff, loaded, active }: { handoff: Handoff; loaded:
                 onWireDrop={(port) => dropWire(n.id, port)}
                 onData={(k, v) => setNodeData(n.id, k, v)}
                 onRunFrom={() => run(n.id)}
+                onAnswer={(wish) => answer(n.id, wish)}
                 handoff={handoff} />
             ))}
           </div>
@@ -315,6 +326,7 @@ function defaults(kind: NodeKind, img: ImageModels | null, gen: GenModel[]): Flo
     case "rewrite": return { instruction: "Rewrite this as a detailed image prompt. Reply with the prompt only." };
     case "image": return { model: img?.models[0]?.path || "", width: 512, height: 512, steps: 20, seed: -1 };
     case "to3d": return { model: first3d, steps: 30, octree: 256 };
+    case "board": return { tries: 4, ask: false };
     case "tts": return { model: firstTts };
     default: return {};
   }
@@ -327,7 +339,7 @@ function NodeBox(p: {
   imgModels: ImageModels | null; gen: GenModel[]; loaded: LoadedModel | null; running: boolean;
   onSelect: () => void; onDragStart: (e: React.PointerEvent) => void;
   onWireStart: (port: string, e: React.PointerEvent) => void; onWireDrop: (port: string) => void;
-  onData: (k: string, v: string | number | boolean) => void; onRunFrom: () => void; handoff: Handoff;
+  onData: (k: string, v: string | number | boolean) => void; onRunFrom: () => void; onAnswer: (wish: string | null) => void; handoff: Handoff;
 }) {
   const { node: n, state: s } = p;
   const spec = PORTS[n.kind];
@@ -409,10 +421,44 @@ function NodeBox(p: {
           </>
         )}
 
-        {s?.status === "running" && <Progress value={s.progress} />}
+        {n.kind === "board" && (
+          <>
+            {field("tries", "designs at most", <input className="input" type="number" min={1} max={10} value={Number(d.tries ?? 4)} onChange={(e) => p.onData("tries", Number(e.target.value))} />)}
+            <label className="row" style={{ gap: 8, fontSize: 12 }}>
+              <input type="checkbox" checked={d.ask === true} onChange={(e) => p.onData("ask", e.target.checked)} />
+              let me look after each check
+            </label>
+            {!p.loaded && <span className="dim" style={{ fontSize: 11 }}>needs a loaded chat model</span>}
+            {s?.rounds?.map((r, i) => (
+              <details key={i} style={{ fontSize: 12 }}>
+                <summary className={r.result === "passed" ? undefined : "err"} style={{ cursor: "pointer" }}>design {i + 1}: {ROUND[r.result]}</summary>
+                <div className="log selectable" style={{ maxHeight: 160 }}>{r.said ? `${r.said}\n\n` : ""}{r.design}</div>
+              </details>
+            ))}
+            {s?.asking && <Ask key={s.rounds?.length} passed={s.rounds?.[s.rounds.length - 1]?.result === "passed"} onAnswer={p.onAnswer} />}
+          </>
+        )}
+
+        {s?.status === "running" && !s.asking && <Progress value={s.progress} />}
         {s?.stage && s.status === "running" && <span className="dim mono" style={{ fontSize: 11 }}>{s.stage}</span>}
         {s?.error && <span className="err" style={{ fontSize: 12 }}>{s.error}</span>}
         {s?.output && <Output v={s.output} handoff={p.handoff} big={n.kind === "preview"} />}
+      </div>
+    </div>
+  );
+}
+
+const ROUND: Record<Round["result"], string> = { passed: "no errors found", errors: "errors found", unchecked: "could not be checked" };
+
+/** The step in which a person looks at a design before the model goes on. */
+function Ask({ passed, onAnswer }: { passed: boolean; onAnswer: (wish: string | null) => void }) {
+  const [wish, setWish] = useState("");
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <textarea className="textarea" rows={2} aria-label="What the model should change" placeholder={passed ? "what should it change?" : "anything else to change? (optional)"} value={wish} onChange={(e) => setWish(e.target.value)} />
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button className={`btn sm${passed ? "" : " primary"}`} disabled={passed && !wish.trim()} onClick={() => onAnswer(wish)}>{passed ? "change it" : "fix it"}</button>
+        <button className={`btn sm${passed ? " primary" : ""}`} onClick={() => onAnswer(null)}>use this one</button>
       </div>
     </div>
   );

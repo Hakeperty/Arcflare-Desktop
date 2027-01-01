@@ -101,7 +101,7 @@ export type GenModel = {
 
 export type Job = {
   id: string;
-  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine" | "game";
+  kind: "3d" | "tts" | "video" | "image" | "setup" | "download" | "engine" | "game" | "board";
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
   stage: string;
@@ -161,7 +161,7 @@ export type ArcList = {
 
 export type Settings = {
   llamaServer: string; memoryProfile: string; studioVram: "auto" | "keep";
-  sdcpp: string; imageModelsDir: string; comfyUrl: string; genPython: string; arcproof: string; stopServerOnQuit: boolean;
+  sdcpp: string; imageModelsDir: string; comfyUrl: string; genPython: string; arcproof: string; arclab: string; stopServerOnQuit: boolean;
   desktopUpdates: boolean;
   /** The agent's tool switches, shared with the `arcflare` command. */
   tools: AgentSwitches;
@@ -208,6 +208,8 @@ export const api = {
     initImage?: string; strength?: number; lowVram?: boolean;
   }) => call<Job>("image:generate", opts),
   comfyStatus: () => call<{ up: boolean; version?: string; devices?: string[]; error?: string }>("comfy:status"),
+
+  checkCircuit: (design: string) => call<Job>("arclab:check", design),
 
   jobs: () => call<Job[]>("jobs:list"),
   cancelJob: (id: string) => call<void>("jobs:cancel", id),
