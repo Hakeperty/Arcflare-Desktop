@@ -23,7 +23,7 @@ export type NodeState = {
   asking?: boolean;
 };
 
-export type Round = { result: "passed" | "errors" | "unchecked"; said: string; design: string; report: string };
+export type Round = { result: "passed" | "errors" | "unchecked"; said: string; design: string; report: string; file: string };
 
 export type RunHooks = {
   loaded: LoadedModel | null;
@@ -51,7 +51,8 @@ async function runJob(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Pro
   // Stop pressed while the job was being started saw no job id to cancel.
   if (hooks.stopped()) api.cancelJob(job.id).catch(() => {});
   const done = await waitForJob(job.id, (j) => hooks.setState(node.id, { progress: j.progress, stage: j.stage }));
-  return done.result ?? {};
+  if (!done.result) throw new Error("the job finished without a result");
+  return done.result;
 }
 
 async function runFile(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Promise<string> {
@@ -109,6 +110,9 @@ async function buildBoard(node: FlowNode, idea: string, hooks: RunHooks): Promis
       if (wish.trim()) wishes.push(wish.trim());
     } else if (passed) break;
   }
+  // An earlier one that passed is named, so it is not lost behind a later one that did not.
+  const good = end ? rounds.map((r) => r.result).lastIndexOf("passed") : -1;
+  if (good >= 0) end += ` Design ${good + 1} did pass: ${rounds[good].file}`;
   return `${rounds.length} ${rounds.length === 1 ? "design" : "designs"} made.${end}\n\n${rounds[rounds.length - 1].report}`;
 }
 

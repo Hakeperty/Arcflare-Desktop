@@ -98,7 +98,7 @@ function boardApp(answers: string[]) {
         if (channel === "chat:send") { asked.push(payload!.messages[1].content); return { ok: true, value: { text: answers[asked.length - 1] } }; }
         if (channel === "arclab:check") {
           const result = /bad/.test(arg) ? "errors" : /odd/.test(arg) ? "unchecked" : "passed";
-          report = { design: arg, result, said: { errors: "bad R1", unchecked: "cannot check", passed: "" }[result], report: `report: ${result}` };
+          report = { design: arg, result, said: { errors: "bad R1", unchecked: "cannot check", passed: "" }[result], report: `report: ${result}`, file: `/${asked.length}.tsx` };
           return { ok: true, value: { id: "j", state: "running", stage: "" } };
         }
         if (channel === "jobs:list") return { ok: true, value: [{ id: "j", state: "done", result: report }] };
@@ -145,5 +145,5 @@ test("with a look after each check the person's wishes go along, in every later 
   assert.equal(asked.length, 3);
   assert.match(asked[1], /The user also says:\nmake it blue/);
   assert.match(asked[2], /make it blue[\s\S]*bad R1/);
-  assert.match(text!, /^3 designs made\. You stopped at the last one, which did not pass\./);
+  assert.match(text!, /^3 designs made\. You stopped at the last one, which did not pass\. Design 1 did pass: \/1\.tsx\n/);
 });
