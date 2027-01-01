@@ -94,8 +94,11 @@ function boardApp(answers: string[]) {
     arc: {
       platform: "linux",
       on: () => () => {},
-      invoke: async (channel: string, arg: string, payload?: { messages: { content: string }[] }) => {
-        if (channel === "chat:send") { asked.push(payload!.messages[1].content); return { ok: true, value: { text: answers[asked.length - 1] } }; }
+      invoke: async (channel: string, arg: string, payload?: { messages: { content: string }[]; think?: boolean }) => {
+        if (channel === "chat:send") {
+          assert.equal(payload!.think, false); // or a thinking model uses up its answer before the design
+          asked.push(payload!.messages[1].content); return { ok: true, value: { text: answers[asked.length - 1] } };
+        }
         if (channel === "arclab:check") {
           const result = /bad/.test(arg) ? "errors" : /odd/.test(arg) ? "unchecked" : "passed";
           report = { design: arg, result, said: { errors: "bad R1", unchecked: "cannot check", passed: "" }[result], report: `report: ${result}`, file: `/${asked.length}.tsx` };

@@ -122,6 +122,21 @@ test("chat streams deltas and resolves with the text and speed", async () => {
   assert.equal(r.tokPerSec, 12.3);
 });
 
+test("a request can switch thinking off, and others leave it as the model has it", async () => {
+  const asked = [];
+  const port = await listen(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    if (req.url.endsWith("/chat/completions")) { asked.push(JSON.parse(raw)); return res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'); }
+    res.end('{"status":"ok"}');
+  });
+  eng.state.loaded = { id: "fake:q4", servedId: "fake", port, ctx: 4096, name: "fake" };
+  const messages = [{ role: "user", content: "hi" }];
+  await eng.chat("no-think", { messages, think: false });
+  await eng.chat("as-is", { messages });
+  assert.deepEqual(asked.map((b) => b.chat_template_kwargs), [{ enable_thinking: false }, undefined]);
+});
+
 /** A llama-server that counts one token per 2 characters (4 per digit, 2 per character that is not ASCII) and refuses a prompt longer than its context, as the real one does. */
 async function strictLlama(ctx, { canCount = true } = {}) {
   const asked = [];

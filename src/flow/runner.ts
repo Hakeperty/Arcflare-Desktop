@@ -62,7 +62,7 @@ async function runFile(node: FlowNode, start: Promise<Job>, hooks: RunHooks): Pr
 }
 
 /** Ask the chat model. Thinking models can wrap the answer; what follows a closing think tag is kept. */
-async function askModel(node: FlowNode, hooks: RunHooks, system: string, user: string, maxTokens: number): Promise<string> {
+async function askModel(node: FlowNode, hooks: RunHooks, system: string, user: string, maxTokens: number, think?: boolean): Promise<string> {
   if (!hooks.loaded) throw new Error("load a chat model first (Models, or the Chat tab)");
   const chatId = `flow-${uid()}`;
   hooks.setState(node.id, { chatId });
@@ -71,6 +71,7 @@ async function askModel(node: FlowNode, hooks: RunHooks, system: string, user: s
     temperature: 0.4,
     maxTokens,
     code: false, // never a program in ArcProof
+    think,
   });
   const out = r.text.replace(/^[\s\S]*<\/think>/, "").trim();
   if (!out) throw new Error("the chat model returned nothing");
@@ -94,7 +95,7 @@ async function buildBoard(node: FlowNode, idea: string, hooks: RunHooks): Promis
       `Your design so far:\n\`\`\`tsx\n${last.design}\`\`\``,
       ...(last.said ? [`The checker says:\n${last.said}`] : []),
       "Write the whole design again with this put right.",
-    ].join("\n\n"), 4096);
+    ].join("\n\n"), 4096, false); // a model that thinks first could use up the 4096 tokens before its design
     if (hooks.stopped()) throw new Error("stopped");
     const round = await runJob(node, api.checkCircuit(answer), hooks) as unknown as Round;
     rounds.push(round);

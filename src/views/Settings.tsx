@@ -81,6 +81,7 @@ export function Settings({ info, update, openSetup }: { info: SystemInfo | null;
             <div className="row">
               <input className="input" value={s.arclab} placeholder="only if you have ArcLab on this computer (Linux)" onChange={(e) => set("arclab", e.target.value)} />
               <button className="btn sm" onClick={() => pick("arclab", true)}>browse</button>
+              <button className="btn sm" onClick={() => api.openExternal("https://github.com/Hakeperty/ArcLab")}>get arclab</button>
             </div>
           </Field>
           <Field label="stable-diffusion.cpp (sd / sd-cli)">

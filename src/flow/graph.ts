@@ -177,8 +177,11 @@ export const NEEDS_ARCLAB: NodeKind[] = ["board", "circuit"];
 export const BOARD_GUIDE = `Design the circuit board that the user asks for in tscircuit (TSX). Reply with the whole design in one code block and nothing else.
 Every pin is connected to a named net. Net names have only letters, digits and _. Do not import anything and do not give positions.
 Say which net is fed from outside, with its voltage and current, in a comment that starts with "// arclab: supply". The ground net is GND.
-A chip is <chip name="U1" manufacturerPartNumber="NE555P" footprint="dip8" pinLabels={{ pin1: "GND" }} connections={{ GND: "net.GND" }} />, with all of its pins.
+A chip is <chip name="U1" manufacturerPartNumber="NE555P" footprint="dip8" connections={{ pin1: "net.GND", pin2: "net.THR" }} />, with each of its pins by number.
+For a timer also say in a comment what the user wants: // arclab: time U1 1s. An NE555P that blinks takes 0.7 x (R1 + 2 x R2) x C seconds.
 A capacitor is <capacitor name="C1" capacitance="100nF" maxVoltageRating="16V" footprint="0603" connections={{ pin1: "net.V5", pin2: "net.GND" }} />.
+A button is <pushbutton name="SW1" footprint="pushbutton" connections={{ pin1: "net.V5", pin3: "net.LIGHT" }} />. Use only pin1 and pin3, because pin1 and pin2 are joined inside many buttons.
+The resistor of an LED is (supply - LED voltage) / wanted current. The LED voltage is 2 V for red, yellow and green, and 3 V for blue and white.
 
 Example, a 5 V light:
 // arclab: supply V5 5V 100mA
