@@ -1,7 +1,7 @@
 // The two things the level and the picture editor share: a grid to paint on, and a small picture of a tile or a sprite.
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { between, isBlank, type Color, type Dot } from "../../lib/game";
+import { between, isBlank, type Art, type Color, type Dot } from "../../lib/game";
 
 /** Draw rows of letters, one dot each. */
 export function drawRows(rows: string[], colors: Color[]): HTMLCanvasElement {
@@ -23,6 +23,20 @@ export function drawSign(ctx: CanvasRenderingContext2D, sign: string, x: number,
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(sign, x + size / 2, y + size / 2 + size / 16);
+}
+
+/** The tiles of a game ready to draw, by sign. Null for one without a picture. */
+export const tilePictures = (art: Art) => new Map(art.tiles.map((t) => [t.sign, isBlank(t.rows) ? null : drawRows(t.rows, art.colors)]));
+
+/** A level with its tiles, each `s` large. A sign without a tile is a red frame. */
+export function drawLevel(ctx: CanvasRenderingContext2D, rows: string[], pictures: ReturnType<typeof tilePictures>, s: number) {
+  rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === ".") return;
+    const p = pictures.get(c);
+    if (p) ctx.drawImage(p, x * s, y * s, s, s);
+    else if (p === null) drawSign(ctx, c, x * s, y * s, s);
+    else { ctx.lineWidth = 1; ctx.strokeStyle = "#ff4d3d"; ctx.strokeRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3); }
+  }));
 }
 
 export function Thumb({ rows, colors, size = 32, sign }: { rows: string[]; colors: Color[]; size?: number; sign?: string }) {

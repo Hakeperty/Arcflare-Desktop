@@ -2,7 +2,7 @@
 // and played. The files are the only copy: every change is a change to their text, so undo and save work the same for all.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, game, type GameCheck, type GameProblem } from "../../lib/api";
+import { api, game, type GameCheck, type GameProblem, type LoadedModel } from "../../lib/api";
 import { addFile, change, goodFileName, newLevel, readArt, readLevel, redo, startHistory, undo, writeArt, writeLevel, type Art, type History, type Level } from "../../lib/game";
 import { baseName } from "../../lib/path";
 import { ArcProofOffer, useArcProof } from "../../ui/ArcProof";
@@ -20,7 +20,7 @@ const readDraft = (): Draft | null => {
   try { const d = JSON.parse(localStorage.getItem(STORE) || "null"); return d && typeof d.folder === "string" && d.files ? d : null; } catch { return null; }
 };
 
-export function GameTab({ active }: { active: boolean }) {
+export function GameTab({ active, loaded }: { active: boolean; loaded: LoadedModel | null }) {
   const [folder, setFolder] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [hist, setHist] = useState<History>(() => startHistory({}));
@@ -210,6 +210,8 @@ export function GameTab({ active }: { active: boolean }) {
     </div></div>
   );
 
+  const stepping = { folder, loaded, levels: () => levels.flatMap((n) => { const l = readLevel(texts[n]); return l.ok ? [l.value.rows] : []; }) };
+
   return (
     <div className="game">
       <div className="game-left col">
@@ -284,9 +286,9 @@ export function GameTab({ active }: { active: boolean }) {
             onChange={(t) => edit(textFile, () => t, `typing${Math.floor(Date.now() / 2000)}`)} />}
         </div>
       ) : !art?.ok ? broken("art.txt", art && art.problem)
-        : mode === "pictures" ? <GamePictures art={art.value} edit={editArt} />
+        : mode === "pictures" ? <GamePictures art={art.value} edit={editArt} stepping={stepping} />
         : !level?.ok ? broken(levelFile || "level", level && level.problem)
-        : <GameLevel key={levelFile} name={levelFile} level={level.value} art={art.value} edit={editLevel} />}
+        : <GameLevel key={levelFile} name={levelFile} level={level.value} art={art.value} edit={editLevel} stepping={stepping} />}
     </div>
   );
 }

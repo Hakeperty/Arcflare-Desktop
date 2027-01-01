@@ -51,7 +51,7 @@ export function Studio({ loaded }: { loaded: LoadedModel | null }) {
       <div style={{ flex: 1, minHeight: 0, display: tab === "speech" ? "flex" : "none" }}><SpeechTab /></div>
       <div style={{ flex: 1, minHeight: 0, display: tab === "video" ? "flex" : "none" }}><VideoTab /></div>
       <div style={{ flex: 1, minHeight: 0, display: tab === "flow" ? "flex" : "none" }}><FlowTab handoff={handoff} loaded={loaded} active={tab === "flow"} /></div>
-      <div style={{ flex: 1, minHeight: 0, display: tab === "game" ? "flex" : "none" }}><GameTab active={tab === "game"} /></div>
+      <div style={{ flex: 1, minHeight: 0, display: tab === "game" ? "flex" : "none" }}><GameTab active={tab === "game"} loaded={loaded} /></div>
     </div>
   );
 }
